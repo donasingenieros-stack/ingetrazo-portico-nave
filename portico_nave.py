@@ -23,6 +23,10 @@ parámetros, una nave de pórticos metálicos a dos aguas:
   delante del pórtico; en los laterales, paneles de pilar a pilar alojados en
   la H del pilar. El panel va siempre entre las alas, pegado al ala exterior.
 
+**Exportar modelo analítico…** escribe el modelo de barras de la nave (nudos,
+barras, secciones, apoyos e hipótesis) en JSON, para un programa de cálculo
+(véase ``analytical_model``).
+
 Interfaz en español e inglés (selector en el cuadro de parámetros).
 
 Organización del modelo (lo que muestra el Explorador):
@@ -96,6 +100,61 @@ _S = {
     "m_new": ("Nueva nave…", "New shed…"),
     "m_edit": ("Editar nave…", "Edit shed…"),
     "m_meas": ("Medición de acero…", "Steel take-off…"),
+    "m_anal": ("Exportar modelo analítico…", "Export analytical model…"),
+    "t_anal": ("Exportar modelo analítico — {name}", "Export analytical model — {name}"),
+    "f_json": ("Modelo analítico JSON (*.json)", "Analytical model JSON (*.json)"),
+    "ok_anal": ("modelo analítico exportado ({nodes} nudos, {members} barras): {path}",
+                "analytical model exported ({nodes} nodes, {members} members): {path}"),
+    "e_anal_write": ("No se pudo escribir el archivo:\n{err}", "The file could not be written:\n{err}"),
+    "e_grade": ("Acero «{g}» no reconocido. Valores admitidos: {ok}.",
+                "Unknown steel grade “{g}”. Accepted values: {ok}."),
+    "e_bases": ("Tipo de apoyo «{b}» no reconocido (fixed o pinned).",
+                "Unknown support type “{b}” (fixed or pinned)."),
+    "an_axes": ("Coordenadas locales de la nave: X según la luz (0 = cara exterior del pilar "
+                "izquierdo), Y según la nave (0 = primer pórtico), Z vertical (0 = arranque de "
+                "pilares). Eje local x de la barra del primer al segundo nudo; eje local z según "
+                "web_dir (canto); eje local y = z × x.",
+                "Shed local coordinates: X along the span (0 = outer face of the left column), "
+                "Y along the shed (0 = first frame), Z vertical (0 = column base). Member local "
+                "x from the first to the second node; local z along web_dir (depth); local "
+                "y = z × x."),
+    "an_notes": ((
+        "Barras por el eje de los perfiles. Nudo de alero en el cruce de los ejes de pilar y "
+        "dintel; nudo de cumbrera en el eje del dintel.",
+        "Perfiles laminados: área de catálogo (deducida de su masa); inercias, módulos y "
+        "torsión calculados con chapas, sin radios de acuerdo (ligeramente inferiores a los de "
+        "catálogo). Correas conformadas: chapa con esquinas vivas.",
+        "Cartelas representadas como tramos de dintel con canto adicional vertical lineal "
+        "(haunch); la sección de la barra es la del dintel.",
+        "Uniones del pórtico rígidas. Correas (por vano), viga carril, cruces y perfiles de "
+        "piñón articulados a flexión en sus extremos; la torsión no se libera.",
+        "Cruces de San Andrés solo a tracción, en el eje del dintel (cubierta) y del pilar "
+        "(fachada); no se recoge su desplazamiento real respecto a esos ejes.",
+        "Correas y viga carril con excentricidad: vector del nudo al centro de gravedad del "
+        "perfil.",
+        "Perfiles de piñón: apoyo articulado en la base y coacción horizontal (X e Y) en "
+        "cabeza, que se supone transmitida por el dintel extremo y el arriostramiento.",
+        "No se incluyen canalones, paneles, placas, rigidizadores ni uniones. Sin cargas: el "
+        "peso propio se obtiene de la densidad y del área de las secciones.",
+    ), (
+        "Members on the section axes. Eaves node at the intersection of the column and "
+        "rafter axes; ridge node on the rafter axis.",
+        "Rolled sections: catalogue area (derived from the mass); inertias, moduli and "
+        "torsion computed from plates, without root radii (slightly below catalogue values). "
+        "Cold-formed purlins: sheet with sharp corners.",
+        "Haunches modelled as rafter segments with a linear vertical extra depth (haunch); "
+        "the member section is the rafter section.",
+        "Frame joints rigid. Purlins (per bay), runway beams, bracing and gable posts pinned "
+        "in bending at their ends; torsion is not released.",
+        "Cross bracing tension-only, on the rafter axis (roof) and column axis (wall); its "
+        "real offset from those axes is not represented.",
+        "Purlins and runway beams with eccentricity: vector from the node to the section "
+        "centroid.",
+        "Gable posts: pinned at the base and restrained horizontally (X and Y) at the top, "
+        "assumed to be provided by the end rafter and the bracing.",
+        "Gutters, panels, plates, stiffeners and connections are not included. No loads: "
+        "self-weight follows from the density and the section areas.",
+    )),
     "t_new": ("Nueva nave", "New shed"),
     "t_edit": ("Editar — {name}", "Edit — {name}"),
     "t_meas": ("Medición de acero — {name}", "Steel take-off — {name}"),
@@ -1575,6 +1634,433 @@ def summary(params) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Modelo analítico (nudos, barras, secciones y apoyos) para cálculo
+# ---------------------------------------------------------------------------
+# Esquema neutro en JSON, en unidades SI (m, N, Pa, kg), para trasladar la nave
+# a un programa o motor de cálculo de barras. Ejes de las barras por el eje de
+# los perfiles; uniones con excentricidad (correas, viga carril) indicadas en
+# cada barra. Las cargas no se incluyen (salvo el peso propio, deducible de la
+# densidad del material y del área de las secciones).
+
+ANALYTICAL_SCHEMA = "ingetrazo.portico_nave.analytical"
+ANALYTICAL_VERSION = 1
+STEEL_GRADES = {"S235": 235e6, "S275": 275e6, "S355": 355e6}     # fy (t ≤ 40 mm), Pa
+BASE_TYPES = ("fixed", "pinned")
+
+
+def polygon_props(poly) -> dict:
+    """Propiedades de un polígono simple (u, w) respecto a ejes paralelos a u y
+    w por su centro de gravedad: A, (cu, cw), Iy = ∫(w − cw)² dA (flexión según
+    el canto), Iz = ∫(u − cu)² dA, Iyz = ∫(u − cu)(w − cw) dA."""
+    a = su = sw = sww = suu = suw = 0.0
+    n = len(poly)
+    for i in range(n):
+        x0, y0 = poly[i]
+        x1, y1 = poly[(i + 1) % n]
+        cr = x0 * y1 - x1 * y0
+        a += cr
+        su += (x0 + x1) * cr
+        sw += (y0 + y1) * cr
+        sww += (y0 * y0 + y0 * y1 + y1 * y1) * cr
+        suu += (x0 * x0 + x0 * x1 + x1 * x1) * cr
+        suw += (x0 * y1 + 2 * x0 * y0 + 2 * x1 * y1 + x1 * y0) * cr
+    a /= 2
+    cu, cw = su / (6 * a), sw / (6 * a)
+    sg = 1.0 if a > 0 else -1.0
+    A = abs(a)
+    Iy = sg * sww / 12 - A * cw * cw
+    Iz = sg * suu / 12 - A * cu * cu
+    Iyz = sg * suw / 24 - A * cu * cw
+    return {"A": A, "cu": cu, "cw": cw, "Iy": Iy, "Iz": Iz, "Iyz": Iyz,
+            "dw": max(abs(w - cw) for _u, w in poly),
+            "du": max(abs(u - cu) for u, _w in poly)}
+
+
+def _principal(Iy, Iz, Iyz) -> dict:
+    m, r = (Iy + Iz) / 2, math.hypot((Iy - Iz) / 2, Iyz)
+    return {"I1": m + r, "I2": m - r,
+            "alpha_deg": math.degrees(0.5 * math.atan2(-2 * Iyz, Iy - Iz))}
+
+
+def section_props(name: str, p: dict) -> dict:
+    """Sección para el modelo analítico. Perfiles laminados: área de catálogo
+    (deducida de su masa) e inercias calculadas con chapas, sin radios de
+    acuerdo (algo inferiores a las de catálogo). Ejes: y paralelo a las alas
+    (flexión según el canto), z según el canto."""
+    if name.startswith("Ø"):
+        d = p["arr_d"]
+        A = math.pi * d * d / 4
+        I = math.pi * d ** 4 / 64
+        return {"id": name, "shape": "rod", "dims": {"d": d}, "A": A, "Iy": I, "Iz": I,
+                "It": 2 * I, "Wel_y": I / (d / 2), "Wel_z": I / (d / 2),
+                "Wpl_y": d ** 3 / 6, "Wpl_z": d ** 3 / 6, "mass": A * STEEL,
+                "source": "exact"}
+    if name in PROFILES:
+        h, b, tw, tf, kg = PROFILES[name]
+        serie = name.split()[0]
+        if serie in U_SERIES:
+            pr = polygon_props(u_profile(h, b, tw, tf))
+            shape = "U"
+            wpl_z = None
+            wpl_y = b * tf * (h - tf) + tw * (h - 2 * tf) ** 2 / 4
+            iw = None
+        else:
+            pr = polygon_props(i_section(h, b, tw, tf))
+            shape = "I"
+            wpl_y = b * tf * (h - tf) + tw * (h - 2 * tf) ** 2 / 4
+            wpl_z = tf * b * b / 2 + (h - 2 * tf) * tw * tw / 4
+            iw = tf * b ** 3 * (h - tf) ** 2 / 24
+        out = {"id": name, "shape": shape, "dims": {"h": h, "b": b, "tw": tw, "tf": tf},
+               "A": kg / STEEL, "A_plates": pr["A"], "Iy": pr["Iy"], "Iz": pr["Iz"],
+               "It": (2 * b * tf ** 3 + (h - tf) * tw ** 3) / 3, "Iw": iw,
+               "Wel_y": pr["Iy"] / pr["dw"], "Wel_z": pr["Iz"] / pr["du"],
+               "Wpl_y": wpl_y, "Wpl_z": wpl_z, "mass": kg,
+               "source": "catalogue_mass+plates"}
+        if shape == "U":
+            out["centroid_from_web"] = pr["cu"]
+        return out
+    # Correa conformada C o Z (nombre de la medición: «C 200×70×2.5»).
+    h, b, e, c = p["correa_h"], p["correa_b"], p["correa_e"], p["correa_c"]
+    shape = p["correa_tipo"]
+    poly = c_section(h, b, e, c) if shape == "C" else z_section(h, b, e, c)
+    pr = polygon_props(poly)
+    out = {"id": name, "shape": shape, "dims": {"h": h, "b": b, "e": e, "c": c},
+           "A": pr["A"], "Iy": pr["Iy"], "Iz": pr["Iz"], "Iyz": pr["Iyz"],
+           "It": pr["A"] * e * e / 3, "Wel_y": pr["Iy"] / pr["dw"],
+           "Wel_z": pr["Iz"] / pr["du"], "mass": pr["A"] * STEEL,
+           "source": "plates_sharp_corners"}
+    if abs(pr["Iyz"]) > 1e-14:
+        out["principal"] = _principal(pr["Iy"], pr["Iz"], pr["Iyz"])
+    return out
+
+
+def analytical_model(params, grade: str = "S275", bases: str = "fixed",
+                     purlins: bool = True) -> dict:
+    """Modelo de barras de la nave en coordenadas locales de la nave (m).
+
+    * Nudos en el eje de los perfiles: pilares en su eje (x = canto/2 desde la
+      cara exterior), dinteles en su eje; nudo de alero en el cruce de ambos
+      ejes y nudo de cumbrera en el eje del dintel.
+    * Barras partidas en los nudos intermedios (correas, cartelas, cruces,
+      ménsulas); ``bar`` identifica la pieza física completa.
+    * ``web_dir``: dirección del canto de la sección (eje local z); flexión
+      según el canto alrededor del eje local y.
+    * Cartelas como tramos de dintel con canto adicional (vertical) lineal.
+    * Correas y vigas carril con excentricidad (vector del nudo al c.d.g.).
+    * Uniones: pórtico rígido; correas, viga carril, cruces y perfiles de
+      piñón articulados a flexión en sus extremos; cruces solo a tracción.
+    """
+    p = normalize(params)
+    g = Geo(p)
+    if g.has_facade():
+        g.facade_check()
+    if grade not in STEEL_GRADES:
+        raise NaveError(tr("e_grade", g=grade, ok=", ".join(STEEL_GRADES)))
+    if bases not in BASE_TYPES:
+        raise NaveError(tr("e_bases", b=bases))
+    L, s, hp = g.L, g.s, g.hp
+
+    nodes: list = []
+    index: dict = {}
+    sections: dict = {}
+    members: list = []
+    supports: list = []
+
+    def node(x, y, z) -> int:
+        key = (round(x, 6), round(y, 6), round(z, 6))
+        if key not in index:
+            index[key] = len(nodes) + 1
+            nodes.append({"id": index[key], "x": key[0], "y": key[1], "z": key[2]})
+        return index[key]
+
+    def sec(name) -> str:
+        if name not in sections:
+            sections[name] = section_props(name, p)
+        return name
+
+    def member(kind, name, n1, n2, web, bar, *, released=False, tension=False,
+               ecc=None, haunch=None, frame=None, side=None):
+        if n1 == n2:
+            return
+        m = {"id": len(members) + 1, "type": kind, "section": sec(name), "material": grade,
+             "nodes": [n1, n2], "web_dir": web, "bar": bar,
+             "releases": {"start": "pinned" if released else "rigid",
+                          "end": "pinned" if released else "rigid"}}
+        if tension:
+            m["tension_only"] = True
+        if ecc:
+            m["eccentricity"] = {"start": [round(v, 6) for v in ecc[0]],
+                                 "end": [round(v, 6) for v in ecc[1]]}
+        if haunch:
+            m["haunch"] = haunch
+        if frame is not None:
+            m["frame"] = frame
+        if side:
+            m["side"] = side
+        members.append(m)
+
+    def chain(kind, name, ids, web, bar, **kw):
+        for a, b in zip(ids, ids[1:]):
+            member(kind, name, a, b, web, bar, **kw)
+
+    def X(sd, x):                       # abscisa del faldón → abscisa de la nave
+        return x if sd == "l" else L - x
+
+    def uniq(vals):
+        out = []
+        for v in sorted(vals):
+            if not out or v - out[-1] > 1e-6:
+                out.append(v)
+        return out
+
+    sgn = {"l": 1.0, "r": -1.0}
+    bays = g.braced_bays()
+    roof_br = bool(bays) and p["arr_cub"]
+    wall_br = bool(bays) and p["arr_fach"]
+    braced_frames = {j for b in bays for j in (b, b + 1)}
+    Lc, hc = p["cart_alero_l"], p["cart_alero_h"]
+    Lk, hk = p["cart_cumb_l"], p["cart_cumb_h"]
+    eaves_h = Lc > 0 and hc > 0
+    ridge_h = Lk > 0 and hk > 0
+
+    # Correas: abscisa (del faldón) del c.d.g. proyectado sobre el dintel.
+    poly, _kgc, _h = g.purlin_section()
+    pc = polygon_props(poly)
+    purl = {}
+    for sd in ("l", "r"):
+        H = g.side(sd).H
+        pts = []
+        for a in g.purlin_positions(sd):
+            x = (a + pc["cu"]) * g.ca - pc["cw"] * g.sa
+            z = H + (a + pc["cu"]) * g.sa + pc["cw"] * g.ca
+            pts.append((x, z))
+        purl[sd] = pts if purlins else []
+    wall_z = {sd: [i * g.wall_brace_top(sd) / p["arr_fach_n"]
+                   for i in range(p["arr_fach_n"] + 1)] for sd in ("l", "r")}
+    if p["grua"]:
+        hm = PROFILES[p["mensula"]][0]
+        hvc = PROFILES[p["viga_carril"]][0]
+        zm = p["mensula_z"] - hm / 2           # eje de la ménsula
+
+    rafter_nodes: dict = {}                    # (i, sd) → {x del faldón: nudo}
+    col_nodes: dict = {}                       # (i, sd) → {z: nudo}
+    tips: dict = {}                            # (i, sd) → nudo de punta de ménsula
+    for i in range(g.n):
+        y = i * s
+        kind = g.kind(i)
+        for sd in ("l", "r"):
+            side = g.side(sd, kind)
+            hv = side.hv
+            zax = lambda x, side=side, hv=hv: side.z_top(x) - hv / 2   # noqa: E731
+            xc = hp / 2
+            ze = zax(xc)
+            # Pilar
+            zs = [0.0, ze]
+            if wall_br and i in braced_frames:
+                zs += wall_z[sd]
+            if p["grua"] and 0 < zm < ze:
+                zs.append(zm)
+            zs = uniq(zs)
+            ids = [node(X(sd, xc), y, z) for z in zs]
+            col_nodes[i, sd] = dict(zip(zs, ids))
+            chain("column", p["pilar"], ids, [1.0, 0.0, 0.0], f"P{i + 1}.col_{sd}",
+                  frame=i + 1, side=sd)
+            supports.append({"node": ids[0], "type": bases})
+            # Dintel
+            xs = [xc, side.xs] + [x for x, _z in purl[sd]]
+            if eaves_h:
+                xs += [hp, hp + Lc]
+            if ridge_h:
+                xs.append(side.xs - Lk)
+            if roof_br and i in braced_frames:
+                xs += g.roof_brace_nodes(sd)
+            xs = [x for x in uniq(xs) if xc - 1e-9 <= x <= side.xs + 1e-9]
+            ids = [node(X(sd, x), y, zax(x)) for x in xs]
+            rafter_nodes[i, sd] = dict(zip(xs, ids))
+            web = [-sgn[sd] * g.sa, 0.0, g.ca]
+
+            def extra(x, side=side):
+                if eaves_h and x <= hp + Lc + 1e-9:
+                    return ("eaves", hc * min(1.0, 1 - (x - hp) / Lc))
+                if ridge_h and x >= side.xs - Lk - 1e-9:
+                    return ("ridge", hk * (x - (side.xs - Lk)) / Lk)
+                return (None, 0.0)
+            for a, b, na, nb in zip(xs, xs[1:], ids, ids[1:]):
+                ta, da = extra(a)
+                tb, db = extra(b)
+                hn = None
+                if da > 1e-9 or db > 1e-9:
+                    hn = {"type": ta if da > 1e-9 else tb,
+                          "extra_depth_start": round(da, 6), "extra_depth_end": round(db, 6)}
+                member("rafter", side.rafter, na, nb, web, f"P{i + 1}.raf_{sd}",
+                       haunch=hn, frame=i + 1, side=sd)
+            # Ménsula
+            if p["grua"] and zm in col_nodes[i, sd]:
+                xt = hp + p["mensula_vuelo"]
+                nt = node(X(sd, xt), y, zm)
+                tips[i, sd] = nt
+                member("bracket", p["mensula"], col_nodes[i, sd][zm], nt, [0.0, 0.0, 1.0],
+                       f"P{i + 1}.bracket_{sd}", frame=i + 1, side=sd)
+
+    # Correas
+    if purlins and g.n > 1:
+        name = (p["correa_ipe"] if p["correa_tipo"] == "IPE" else
+                f"{p['correa_tipo']} {p['correa_h']*1000:.0f}×{p['correa_b']*1000:.0f}×"
+                f"{p['correa_e']*1000:.1f}")
+        v = p["correa_vuelo"]
+        for sd in ("l", "r"):
+            web = [-sgn[sd] * g.sa, 0.0, g.ca]
+            for k, (x, zc) in enumerate(purl[sd], 1):
+                ns, ecc = [], []
+                for i in range(g.n):
+                    nid = rafter_nodes[i, sd][next(xx for xx in rafter_nodes[i, sd]
+                                                   if abs(xx - x) < 1e-6)]
+                    zn = nodes[nid - 1]["z"]
+                    ns.append(nid)
+                    ecc.append([0.0, 0.0, zc - zn])
+                bar = f"purlin_{sd}{k}"
+                if v > 0:
+                    n0 = nodes[ns[0] - 1]
+                    n1 = nodes[ns[-1] - 1]
+                    a = node(n0["x"], -v, n0["z"])
+                    b = node(n1["x"], g.Ln + v, n1["z"])
+                    member("purlin", name, a, ns[0], web, bar, ecc=(ecc[0], ecc[0]))
+                for j in range(g.n - 1):
+                    member("purlin", name, ns[j], ns[j + 1], web, bar, released=True,
+                           ecc=(ecc[j], ecc[j + 1]))
+                if v > 0:
+                    member("purlin", name, ns[-1], b, web, bar, ecc=(ecc[-1], ecc[-1]))
+
+    # Vigas carril (sobre la punta de las ménsulas)
+    if p["grua"] and g.n > 1 and tips:
+        dz = PROFILES[p["mensula"]][0] / 2 + hvc / 2
+        for sd in ("l", "r"):
+            for j in range(g.n - 1):
+                if (j, sd) in tips and (j + 1, sd) in tips:
+                    member("runway", p["viga_carril"], tips[j, sd], tips[j + 1, sd],
+                           [0.0, 0.0, 1.0], f"runway_{sd}", released=True,
+                           ecc=([0.0, 0.0, dz], [0.0, 0.0, dz]), side=sd)
+
+    # Cruces de San Andrés
+    if bays:
+        rod_name = f"Ø{p['arr_d']*1000:.0f}"
+        for j in bays:
+            for sd in ("l", "r"):
+                if roof_br:
+                    xs = g.roof_brace_nodes(sd)
+                    A, B = rafter_nodes[j, sd], rafter_nodes[j + 1, sd]
+
+                    def at(d, x):
+                        return d[next(xx for xx in d if abs(xx - x) < 1e-6)]
+                    for x0, x1 in zip(xs, xs[1:]):
+                        bar = f"brace_roof_{sd}{j + 1}"
+                        member("brace_roof", rod_name, at(A, x0), at(B, x1), None, bar,
+                               released=True, tension=True, side=sd)
+                        member("brace_roof", rod_name, at(A, x1), at(B, x0), None, bar,
+                               released=True, tension=True, side=sd)
+                if wall_br:
+                    zs = wall_z[sd]
+                    A, B = col_nodes[j, sd], col_nodes[j + 1, sd]
+
+                    def atz(d, z):
+                        return d[next(zz for zz in d if abs(zz - z) < 1e-6)]
+                    for z0, z1 in zip(zs, zs[1:]):
+                        bar = f"brace_wall_{sd}{j + 1}"
+                        member("brace_wall", rod_name, atz(A, z0), atz(B, z1), None, bar,
+                               released=True, tension=True, side=sd)
+                        member("brace_wall", rod_name, atz(A, z1), atz(B, z0), None, bar,
+                               released=True, tension=True, side=sd)
+
+    # Perfiles de piñón (por delante de los pórticos extremos)
+    if any(fk in PINONES for fk in g.facades_on()):
+        posts = g.pinon_layout()[0]
+        off = g.bp / 2 + p["fach_holgura"] + g.pinon_depth()
+        for fk in PINONES:
+            if not p["fach_" + fk]:
+                continue
+            H = p["fach_h_" + fk]
+            for k, s_ in enumerate(posts):
+                name = p["fach_esquina"] if k in (0, len(posts) - 1) else p["fach_intermedio"]
+                hpost = PROFILES[name][0]
+                if fk == "frontal":
+                    x, y = L - s_, -off + hpost / 2
+                else:
+                    x, y = s_, g.Ln + off - hpost / 2
+                nb, nt = node(x, y, 0.0), node(x, y, H)
+                member("gable_post", name, nb, nt, [0.0, 1.0, 0.0], f"post_{fk}{k + 1}",
+                       released=True)
+                supports.append({"node": nb, "type": "pinned"})
+                supports.append({"node": nt, "type": "custom", "ux": True, "uy": True})
+
+    dofs = ("ux", "uy", "uz", "rx", "ry", "rz")
+    for sp in supports:
+        t = sp["type"]
+        for d in dofs:
+            if t == "fixed":
+                sp[d] = True
+            elif t == "pinned":
+                sp[d] = d in ("ux", "uy", "uz", "rz")    # torsión impedida
+            else:
+                sp.setdefault(d, False)
+
+    def length(m):
+        a, b = (nodes[k - 1] for k in m["nodes"])
+        return math.dist((a["x"], a["y"], a["z"]), (b["x"], b["y"], b["z"]))
+    for m in members:
+        m["length"] = round(length(m), 6)
+    mass = sum(sections[m["section"]]["mass"] * m["length"] for m in members)
+    return {
+        "schema": ANALYTICAL_SCHEMA, "schema_version": ANALYTICAL_VERSION,
+        "generator": f"{KEY} {__version__}",
+        "units": {"length": "m", "force": "N", "stress": "Pa", "mass": "kg",
+                  "density": "kg/m3", "area": "m2", "inertia": "m4"},
+        "axes": tr("an_axes"),
+        "materials": {grade: {"type": "steel", "E": 210e9, "G": 81e9, "nu": 0.3,
+                              "rho": STEEL, "fy": STEEL_GRADES[grade]}},
+        "sections": list(sections.values()),
+        "nodes": nodes,
+        "members": members,
+        "supports": supports,
+        "loads": [],
+        "summary": {"nodes": len(nodes), "members": len(members),
+                    "frames": g.n, "span": L, "length": g.Ln,
+                    "eaves": [g.Hl, g.Hr], "ridge_x": g.xr,
+                    "mass_members_kg": round(mass, 1),
+                    "mass_takeoff_kg": round(sum(r[5] for r in measurement(p)), 1)},
+        "assumptions": list(tr("an_notes")),
+        "warnings": g.crane_check() + g.notes(),
+        "params": json.loads(json.dumps(p)),
+    }
+
+
+def _matrix_rows(m) -> list:
+    try:
+        return [[round(m.row(i).x(), 9), round(m.row(i).y(), 9), round(m.row(i).z(), 9),
+                 round(m.row(i).w(), 9)] for i in range(4)]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def analytical_model_of(group, **kw) -> dict:
+    """Modelo analítico de una nave del documento, con su nombre y su
+    colocación (matriz 4×4 por filas, de coordenadas locales a globales)."""
+    data = nave_data(group)
+    if data is None:
+        raise NaveError(tr("w_not_nave", name=group.name))
+    model = analytical_model(data.get("params"), **kw)
+    model["name"] = group.name
+    model["placement"] = _matrix_rows(group.xform)
+    return model
+
+
+def export_analytical(group, path, **kw) -> dict:
+    """Escribe el modelo analítico de la nave en ``path`` (JSON, UTF-8)."""
+    model = analytical_model_of(group, **kw)
+    Path(path).write_text(json.dumps(model, ensure_ascii=False, indent=1), encoding="utf-8")
+    return model["summary"]
+
+
+# ---------------------------------------------------------------------------
 # Operaciones sobre el documento
 # ---------------------------------------------------------------------------
 
@@ -1707,6 +2193,34 @@ def medicion(viewport) -> None:
         _warn(viewport, tr("w_select"))
         return
     MeasureDialog.show_for(viewport, naves[0])
+
+
+def exportar_analitico(viewport) -> None:
+    from PySide6.QtWidgets import QFileDialog
+    scene = viewport.scene
+    naves = _selected_naves(scene)
+    if not naves:
+        _warn(viewport, tr("w_select"))
+        return
+    nave = naves[0]
+    try:
+        analytical_model_of(nave)                  # valida antes de pedir el archivo
+    except NaveError as exc:
+        _warn(viewport, str(exc))
+        return
+    path, _f = QFileDialog.getSaveFileName(viewport.window(), tr("t_anal", name=nave.name),
+                                           f"{nave.name}_analitico.json", tr("f_json"))
+    if not path:
+        return
+    if not path.lower().endswith(".json"):
+        path += ".json"
+    try:
+        res = export_analytical(nave, path)
+    except OSError as exc:
+        _warn(viewport, tr("e_anal_write", err=exc))
+        return
+    viewport.flash_status(f"{title()}: " + tr("ok_anal", nodes=res["nodes"],
+                                               members=res["members"], path=path), 6000)
 
 
 # ---------------------------------------------------------------------------
@@ -2103,6 +2617,7 @@ def _fill_menu(sub, viewport_of, create=True, existing=True, later=False) -> Non
     if existing:
         sub.addAction(tr("m_edit"), run(editar))
         sub.addAction(tr("m_meas"), run(medicion))
+        sub.addAction(tr("m_anal"), run(exportar_analitico))
 
 
 def outliner_kind(group):

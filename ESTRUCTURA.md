@@ -1,32 +1,33 @@
 # Estructura del código — `portico_nave.py`
 
 Índice de referencia para localizar y solicitar modificaciones. Los números de
-línea son orientativos (versión 1.3).
+línea son orientativos (versión 1.3, con exportación del modelo analítico).
 
 ## Índice por bloques
 
 | Ámbito | Bloque | Líneas aprox. |
 |---|---|---|
-| Idioma: textos en español e inglés | `_S`, `lang`, `set_lang`, `tr` | 85–395 |
-| Catálogo de perfiles (IPE, HEA, HEB, UPE, UPN) | `_IPE` … `_UPN`, `PROFILES` | 399–450 |
-| Parámetros, valores por defecto y fachadas | `FACADES`, `DEFAULTS`, `LEGACY` | 452–500 |
-| Etiquetas y materiales | `LAYER_KEYS`, `MAT_RGB`, `layer_name` | 500–508 |
-| Saneado de parámetros | `normalize` | 519–549 |
-| Geometría de cada faldón y fachada | clase `Side` | 552–587 |
-| Geometría general, avisos, arriostramiento | clase `Geo` | 590–905 |
-| Fachadas: comprobaciones, perfiles y paneles | `Geo.facades_on` … `Geo.panel_summary` | 733–875 |
-| Secciones 2D (I, C, Z, U) | `i_section` … `u_section` | 909–962 |
-| Generación de sólidos (prismas, redondos) | `prism`, `rod`, `_group`, `_container` | 967–1062 |
-| Construcción de la nave | clase `_Builder`, `build_nave` | 1090–1440 |
-| Pórticos (interiores y extremos) | `_Builder.frame_parts`, `_Builder.frames` | 1181–1236 |
-| Cruces de San Andrés | `_Builder.bracing` | 1292–1335 |
-| Fachadas (perfiles de piñón y paneles) | `_Builder.facades`, `_frame_matrix` | 1337–1422 |
-| Medición de acero y de paneles | `measurement`, `panel_rows`, `summary` | 1443–1563 |
-| Creación, edición y deshacer | `make_nave`, `rebuild_nave`, `_run` | 1581–1630 |
-| Órdenes | `nueva`, `editar`, `medicion` | 1653–1698 |
-| Cuadro de parámetros | `NaveDialog` | 1712–2011 |
-| Tablas de medición | `MeasureDialog` | 2014–2076 |
-| Registro de menús y Explorador | `setup`, `outliner_kind` | 2079–2131 |
+| Idioma: textos en español e inglés | `_S`, `lang`, `set_lang`, `tr` | 85–455 |
+| Catálogo de perfiles (IPE, HEA, HEB, UPE, UPN) | `_IPE` … `_UPN`, `PROFILES` | 456–510 |
+| Parámetros, valores por defecto y fachadas | `FACADES`, `DEFAULTS`, `LEGACY` | 512–560 |
+| Etiquetas y materiales | `LAYER_KEYS`, `MAT_RGB`, `layer_name` | 561–570 |
+| Saneado de parámetros | `normalize` | 576–610 |
+| Geometría de cada faldón y fachada | clase `Side` | 613–648 |
+| Geometría general, avisos, arriostramiento | clase `Geo` | 651–970 |
+| Fachadas: comprobaciones, perfiles y paneles | `Geo.facades_on` … `Geo.panel_summary` | 800–935 |
+| Secciones 2D (I, C, Z, U) | `i_section` … `u_section` | 970–1022 |
+| Generación de sólidos (prismas, redondos) | `prism`, `rod`, `_group`, `_container` | 1025–1120 |
+| Construcción de la nave | clase `_Builder`, `build_nave` | 1155–1505 |
+| Pórticos (interiores y extremos) | `_Builder.frame_parts`, `_Builder.frames` | 1246–1300 |
+| Cruces de San Andrés | `_Builder.bracing` | 1360–1403 |
+| Fachadas (perfiles de piñón y paneles) | `_Builder.facades`, `_frame_matrix` | 1405–1490 |
+| Medición de acero y de paneles | `measurement`, `panel_rows`, `summary` | 1508–1630 |
+| Modelo analítico para cálculo (JSON) | `polygon_props`, `section_props`, `analytical_model`, `analytical_model_of`, `export_analytical` | 1632–2058 |
+| Creación, edición y deshacer | `make_nave`, `rebuild_nave`, `_run` | 2076–2125 |
+| Órdenes | `nueva`, `editar`, `medicion`, `exportar_analitico` | 2148–2222 |
+| Cuadro de parámetros | `NaveDialog` | 2235–2535 |
+| Tablas de medición | `MeasureDialog` | 2538–2600 |
+| Registro de menús y Explorador | `setup`, `outliner_kind` | 2603–2656 |
 
 ## Puntos afectados por un parámetro nuevo
 
@@ -38,6 +39,7 @@ Añadir un parámetro exige, por lo general, modificar:
 2. `Geo` / `Side` — comprobaciones de coherencia y magnitudes derivadas.
 3. `_Builder` — geometría.
 4. `measurement` — fila de medición, si genera acero.
+   `analytical_model` — nudos y barras, si la pieza es estructural.
 5. `NaveDialog._ask_once` — campo en la pestaña correspondiente.
 6. `_S` — textos del campo y de los avisos, en español e inglés.
 
@@ -100,3 +102,29 @@ Añadir un parámetro exige, por lo general, modificar:
   `version`, `download` y `sha256` en el `.toml`.
 - Los cambios en documentación (README, este fichero) no alteran
   `portico_nave.py` ni requieren nueva versión.
+
+## Modelo analítico (`analytical_model`)
+
+- Salida: diccionario serializable a JSON, esquema
+  `ingetrazo.portico_nave.analytical`, versión 1. Unidades SI (m, N, Pa, kg).
+- Claves: `materials`, `sections`, `nodes`, `members`, `supports`, `loads`
+  (vacía), `summary`, `assumptions`, `warnings`, `params`; desde el documento,
+  además `name` y `placement` (matriz 4×4 por filas, local → global).
+- Nudos en el eje de los perfiles: pilar en x = canto/2 desde la cara
+  exterior; dintel en su eje, `z_top(x) − hv/2`. Nudo de alero en el cruce de
+  ejes; nudo de cumbrera común a ambos faldones.
+- Barras partidas en los nudos de correas, cartelas, cruces y ménsulas; `bar`
+  agrupa los tramos de una misma pieza (longitudes de pandeo).
+- `web_dir`: dirección del canto (eje local z). `Iy` es la inercia según el
+  canto. Perfiles laminados: `A` de catálogo (masa / 7 850) e inercias con
+  chapas, sin radios de acuerdo.
+- Cartelas: tramos de dintel con `haunch` (canto adicional vertical al inicio
+  y al final del tramo).
+- Excentricidades (`eccentricity`): correas y viga carril, del nudo al c.d.g.
+- Uniones (`releases`): pórtico rígido; correas por vano, viga carril, cruces
+  y perfiles de piñón articulados a flexión; cruces `tension_only`.
+- Apoyos: arranque de pilares `fixed` (o `pinned` con `bases="pinned"`);
+  perfiles de piñón articulados en la base y coaccionados en X e Y en cabeza.
+- Opciones: `grade` (S235, S275, S355), `bases`, `purlins` (incluir correas).
+- Orden **Exportar modelo analítico…** (`exportar_analitico`): escribe el JSON
+  de la nave seleccionada.

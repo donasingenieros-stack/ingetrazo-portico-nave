@@ -42,6 +42,37 @@ regenera en el mismo lugar aunque se haya movido o girado, en un solo paso de
 deshacer. **Medición de acero…** da la tabla de pesos por elemento y la copia
 al portapapeles para Excel.
 
+## Modelo analítico para cálculo
+
+**Exportar modelo analítico…** escribe un archivo JSON con el modelo de barras
+de la nave seleccionada, preparado para trasladarlo a un programa o motor de
+cálculo estructural:
+
+- **Materiales**: acero S275 por defecto (S235 y S355 disponibles desde
+  Python), con E, G, ν, densidad y límite elástico.
+- **Secciones**: dimensiones, área, inercias, módulos elástico y plástico,
+  torsión y alabeo. Perfiles laminados con el área de catálogo e inercias
+  calculadas con chapas, sin radios de acuerdo (entre un 4 % y un 6 % menores
+  que las de catálogo; la torsión, bastante menor).
+- **Nudos** en el eje de los perfiles, en coordenadas locales de la nave, y
+  matriz de colocación en el documento.
+- **Barras** por tipo (pilar, dintel, correa, ménsula, viga carril, cruces,
+  perfiles de piñón), partidas en los nudos intermedios, con dirección del
+  canto, uniones articuladas o rígidas, excentricidades, tramos de cartela y
+  cruces solo a tracción.
+- **Apoyos**: pilares empotrados (o articulados) y perfiles de piñón.
+- **Hipótesis** del modelo y avisos de la nave. No incluye cargas.
+
+Desde la consola Python de IngeTrazo (o el puente de IA):
+
+```python
+import sys
+pn = sys.modules["ingetrazo_plugin_portico_nave"]
+nave = [g for g in scene.groups if g.ext and "portico_nave" in g.ext][0]
+modelo = pn.analytical_model_of(nave, grade="S275", bases="fixed")
+pn.export_analytical(nave, "nave_analitico.json")
+```
+
 ## Instalación
 
 1. En IngeTrazo: **Extensiones ▸ Abrir carpeta de complementos**
