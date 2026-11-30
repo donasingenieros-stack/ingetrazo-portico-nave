@@ -164,13 +164,12 @@ _S = {
                     "(hueco libre {free:.0f} mm).",
                     "The {e:.0f} mm panel does not fit between the flanges of the {prof} "
                     "(clear gap {free:.0f} mm)."),
-    "c_fach_pinon": ("La {f} supera la altura de alero; el hastial por encima del alero no "
-                     "se modela.",
-                     "The {f} exceeds the eaves height; the gable above the eaves is not "
-                     "modelled."),
-    "c_fach_lat": ("Los paneles de la {f} ({h:.2f} m) superan la cabeza de los pilares "
-                   "({head:.3f} m).",
-                   "The {f} panels ({h:.2f} m) exceed the column head ({head:.3f} m)."),
+    "c_fach_peto": ("La {f} sube por encima del alero sin alcanzar la cubierta en la cumbrera "
+                    "({top:.2f} m): el hastial queda abierto. Súbala por encima de la cumbrera "
+                    "(peto) o bájela a la altura de alero.",
+                    "The {f} rises above the eaves without reaching the roof at the ridge "
+                    "({top:.2f} m): the gable is left open. Raise it above the ridge (parapet) "
+                    "or lower it to the eaves height."),
     "c_fach_brace": ("Las cruces de la {f} no caben entre el panel y el ala interior del pilar.",
                      "The {f} bracing does not fit between the panel and the inner column "
                      "flange."),
@@ -193,12 +192,16 @@ _S = {
                     "enrasada con la cara exterior del pilar, y perfiles intermedios por delante "
                     "del pórtico; los perfiles tienen la altura de su fachada. Laterales: paneles "
                     "de pilar a pilar, dentro de la H del pilar. El panel va entre las alas, "
-                    "pegado al ala exterior.",
+                    "pegado al ala exterior. Con una altura superior a la de alero, las placas "
+                    "suben rectangulares como peto y ocultan la cubierta; para cubrir el hastial, "
+                    "la fachada del piñón debe superar la cumbrera.",
                     "Gables (first and last frames): channel posts at the corners, web flush "
                     "with the outer face of the column, and intermediate posts in front of the "
                     "frame; posts take the height of their wall. Side walls: panels from column "
                     "to column, inside the column H. Panels sit between the flanges, against "
-                    "the outer flange."),
+                    "the outer flange. Above the eaves height the panels rise as a rectangular "
+                    "parapet that hides the roof; to close the gable, the gable wall must rise "
+                    "above the ridge."),
     "sum_pan": (" · {u} paneles ({m2} m²)", " · {u} panels ({m2} m²)"),
     "r_post_c": ("Perfiles de esquina — {f}", "Corner posts — {f}"),
     "r_post_h": ("Perfiles intermedios — {f}", "Intermediate posts — {f}"),
@@ -231,13 +234,15 @@ _S = {
     "f_cub_ancho": ("Ancho útil del panel", "Panel cover width"),
     "f_cub_entrega": ("Entrega en el canalón (sin canalón: vuelo de alero)",
                       "Overlap into the gutter (no gutter: eaves overhang)"),
-    "f_cub_vuelo": ("Vuelo sobre los piñones", "Overhang beyond the gables"),
+    "f_cub_vuelo": ("Vuelo sobre los piñones (sin peto)", "Overhang beyond the gables (no parapet)"),
     "f_cub_note": ("El panel apoya sobre las correas en ambos faldones, de la cumbrera al canalón. "
                    "En los piñones vuela sobre la cara exterior de la fachada (o del pórtico "
-                   "extremo si no hay fachada).",
+                   "extremo si no hay fachada); si la fachada del piñón sube por encima del alero "
+                   "(peto), la cubierta termina contra su cara interior.",
                    "The panel rests on the purlins on both slopes, from the ridge to the gutter. "
                    "At the gables it overhangs the outer face of the wall (or of the end frame "
-                   "when there is no wall)."),
+                   "when there is no wall); when the gable wall rises above the eaves "
+                   "(parapet), the roof stops against its inner face."),
     "e_hueco_dim": ("Hueco n.º {n}: el ancho y el alto deben ser positivos y el alféizar no "
                     "puede ser negativo.",
                     "Opening no. {n}: width and height must be positive and the sill cannot be "
@@ -569,7 +574,7 @@ DEFAULTS = {
     # pilar a pilar, dentro de la H del pilar. Altura de fachada y de panel
     # independientes en cada fachada.
     "fach_frontal": True, "fach_posterior": True, "fach_izq": True, "fach_der": True,
-    "fach_h_frontal": 8.0, "fach_h_posterior": 8.0, "fach_h_izq": 8.0, "fach_h_der": 8.0,
+    "fach_h_frontal": 10.0, "fach_h_posterior": 10.0, "fach_h_izq": 10.0, "fach_h_der": 10.0,
     "panel_h_frontal": 2.0, "panel_h_posterior": 2.0, "panel_h_izq": 2.0, "panel_h_der": 2.0,
     "paneles": True, "panel_e": 0.16,
     "fach_esquina": "UPE 200", "fach_intermedio": "HEA 200", "fach_sep": 6.0,
@@ -928,13 +933,10 @@ class Geo:
         for fk in self.facades_on():
             H = p["fach_h_" + fk]
             if fk in PINONES:
-                if H > min(self.Hl, self.Hr) + 1e-6:
-                    out.append(tr("c_fach_pinon", f=tr("fk_" + fk)))
+                top = self.roof_top()
+                if min(self.Hl, self.Hr) + 1e-6 < H < top - 1e-6:
+                    out.append(tr("c_fach_peto", f=tr("fk_" + fk), top=top))
             else:
-                sd = "l" if fk == "izq" else "r"
-                head = min(self.side(sd, k).Hp for k in self.kinds_used())
-                if p["paneles"] and H > head + 1e-6:
-                    out.append(tr("c_fach_lat", f=tr("fk_" + fk), h=H, head=head))
                 if (p["paneles"] and p["arr_fach"] and self.braced_bays()
                         and self.hp - 2 * self.tfp - p["panel_e"] < p["arr_d"] + 0.004):
                     out.append(tr("c_fach_brace", f=tr("fk_" + fk)))
@@ -1125,11 +1127,28 @@ class Geo:
         if p["cub_on"] and (p["cub_e"] <= 0 or p["cub_ancho"] <= 0.1):
             raise NaveError(tr("e_cub"))
 
+    def roof_top(self) -> float:
+        """Cota de la cara superior de la cubierta (o de las correas, si no hay
+        cubierta) en la cumbrera."""
+        _poly, _kg, hc = self.purlin_section()
+        e = self.p["cub_e"] if self.p["cub_on"] else 0.0
+        return self.zr + (hc + e) / self.ca
+
+    def parapet(self, fk: str) -> bool:
+        """El piñón fk sube por encima del alero (peto): la cubierta termina
+        contra su cara interior en lugar de volar sobre él."""
+        p = self.p
+        return bool(p["fach_" + fk]) and p["fach_h_" + fk] > min(self.Hl, self.Hr) + 1e-6
+
     def roof_extent(self) -> tuple:
         """Extremos de la cubierta en Y: (y inicial, y final)."""
         p = self.p
         ext = []
         for fk in PINONES:
+            if self.parapet(fk):
+                # contra la cara interior de los perfiles del piñón
+                ext.append(self.bp / 2 + p["fach_holgura"])
+                continue
             if p["fach_" + fk]:
                 base = self.bp / 2 + p["fach_holgura"] + self.pinon_depth()
             else:
