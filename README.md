@@ -26,6 +26,16 @@ metálicos a dos aguas, paramétrica y editable.
   pórtico. Laterales: paneles de pilar a pilar dentro de la H del pilar.
   Medición de paneles (unidades, m² y m³) por fachada.
 
+- Huecos en las placas de fachada: puertas basculantes, puertas correderas
+  (colgadas por el exterior con su guía) y ventanas, definidas en una tabla
+  con fachada, posición, ancho, alto y alféizar. Las placas se recortan y el
+  hueco lleva su carpintería. Avisos si el hueco coincide con un perfil o con
+  un vano arriostrado.
+- Cubierta de panel sándwich sobre las correas, en módulos del ancho útil
+  indicado, con entrega en el canalón y vuelo sobre los piñones.
+- Medición de cerramientos y carpinterías: placas de hormigón descontados los
+  huecos, puertas y ventanas por tipo y medida, y panel de cubierta.
+
 Cada pórtico es un componente: los interiores comparten una definición y los
 extremos otra (una sola si el dintel es el mismo). Dentro de ellos, pilares,
 dinteles, cartelas y ménsulas son también componentes. Las piezas llevan

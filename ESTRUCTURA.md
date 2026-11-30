@@ -1,7 +1,7 @@
 # Estructura del código — `portico_nave.py`
 
 Índice de referencia para localizar y solicitar modificaciones. Los números de
-línea son orientativos (versión 1.3).
+línea son orientativos (versión 1.4).
 
 ## Índice por bloques
 
@@ -75,6 +75,15 @@ Añadir un parámetro exige, por lo general, modificar:
   perfiles tienen la altura de su fachada. Laterales: paneles de alma a alma
   de pilar, dentro de la H del pilar, contra el ala exterior. Con paneles
   laterales, las cruces de fachada pasan al hueco entre panel y ala interior.
+- Huecos (`huecos`): lista de {fachada, tipo, d, ancho, alto, alfeizar}. `d`
+  se mide desde la cara exterior del pilar izquierdo (x = 0) en los piñones y
+  desde el eje del pórtico 1 en los laterales. Cada fachada tiene un sistema
+  local (u a lo largo, t hacia el exterior: `Geo.facade_frame`); las placas se
+  recortan con `Geo.panel_pieces` y la carpintería la genera
+  `_Builder.opening_mesh`.
+- Cubierta (`cub_*`): panel sándwich sobre la cara superior de las correas,
+  del canalón (`roof_x0`) a la cumbrera, en módulos de `cub_ancho` a lo largo
+  de la nave (`Geo.roof_modules`).
 - Ménsula: cota de su cara superior; vuelo desde la cara interior del pilar al
   eje de la viga carril.
 - Pesos nominales de catálogo; acero 7 850 kg/m³.

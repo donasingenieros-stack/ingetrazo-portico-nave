@@ -22,6 +22,11 @@ parámetros, una nave de pórticos metálicos a dos aguas:
   último), perfil U (UPE o UPN) en las esquinas y perfiles H intermedios por
   delante del pórtico; en los laterales, paneles de pilar a pilar alojados en
   la H del pilar. El panel va siempre entre las alas, pegado al ala exterior.
+* huecos en las placas: puertas basculantes, puertas correderas (colgadas por
+  el exterior con su guía) y ventanas, con su posición, ancho, alto y alféizar;
+  las placas se recortan y el hueco lleva su carpintería;
+* cubierta de panel sándwich sobre las correas, en módulos del ancho útil
+  indicado, con entrega en el canalón y vuelo sobre los piñones.
 
 Interfaz en español e inglés (selector en el cuadro de parámetros).
 
@@ -75,7 +80,7 @@ from core.history import SnapshotImport
 
 log = logging.getLogger("ingetrazo.plugins.portico_nave")
 
-__version__ = "1.3"
+__version__ = "1.4"
 
 KEY = Path(__file__).stem            # = ExtensionApp.key
 STEEL = 7850.0                       # kg/m³
@@ -197,10 +202,79 @@ _S = {
     "sum_pan": (" · {u} paneles ({m2} m²)", " · {u} panels ({m2} m²)"),
     "r_post_c": ("Perfiles de esquina — {f}", "Corner posts — {f}"),
     "r_post_h": ("Perfiles intermedios — {f}", "Intermediate posts — {f}"),
-    "m_panels": ("Paneles de hormigón", "Concrete panels"),
-    "ph": (("Fachada", "Ud.", "Superficie (m²)", "Volumen (m³)"),
-           ("Wall", "No.", "Area (m²)", "Volume (m³)")),
+    "m_panels": ("Cerramientos y carpinterías", "Cladding and joinery"),
+    "ph": (("Concepto", "Ud.", "Superficie (m²)", "Volumen (m³)"),
+           ("Item", "No.", "Area (m²)", "Volume (m³)")),
     "o_paneles": ("Paneles", "Panels"),
+    # Huecos y cubierta
+    "tab_huecos": ("Huecos", "Openings"),
+    "tab_cub": ("Cubierta", "Roof"),
+    "hh": (("Fachada", "Tipo", "Distancia", "Ancho", "Alto", "Alféizar"),
+           ("Wall", "Type", "Distance", "Width", "Height", "Sill")),
+    "ht_basculante": ("Puerta basculante", "Up-and-over door"),
+    "ht_corredera": ("Puerta corredera", "Sliding door"),
+    "ht_ventana": ("Ventana", "Window"),
+    "b_add": ("Añadir hueco", "Add opening"),
+    "b_del": ("Eliminar hueco", "Remove opening"),
+    "f_huecos_note": ("Distancia al borde del hueco: en los piñones, desde la cara exterior de "
+                      "la fachada lateral izquierda; en los laterales, desde el eje del pórtico 1. "
+                      "El alféizar solo se aplica a las ventanas; las puertas arrancan del suelo. "
+                      "El hueco se recorta en las placas y lleva su carpintería; la puerta "
+                      "corredera se cuelga por el exterior con su guía.",
+                      "Distance to the opening edge: on the gables, from the outer face of the "
+                      "left side wall; on the side walls, from the axis of frame 1. The sill "
+                      "applies to windows only; doors start at floor level. The opening is cut "
+                      "out of the panels and fitted with its joinery; the sliding door hangs "
+                      "outside on its track."),
+    "f_cub": ("Cubierta de panel sándwich sobre las correas", "Sandwich-panel roof on the purlins"),
+    "f_cub_e": ("Espesor del panel", "Panel thickness"),
+    "f_cub_ancho": ("Ancho útil del panel", "Panel cover width"),
+    "f_cub_entrega": ("Entrega en el canalón (sin canalón: vuelo de alero)",
+                      "Overlap into the gutter (no gutter: eaves overhang)"),
+    "f_cub_vuelo": ("Vuelo sobre los piñones", "Overhang beyond the gables"),
+    "f_cub_note": ("El panel apoya sobre las correas en ambos faldones, de la cumbrera al canalón. "
+                   "En los piñones vuela sobre la cara exterior de la fachada (o del pórtico "
+                   "extremo si no hay fachada).",
+                   "The panel rests on the purlins on both slopes, from the ridge to the gutter. "
+                   "At the gables it overhangs the outer face of the wall (or of the end frame "
+                   "when there is no wall)."),
+    "e_hueco_dim": ("Hueco n.º {n}: el ancho y el alto deben ser positivos y el alféizar no "
+                    "puede ser negativo.",
+                    "Opening no. {n}: width and height must be positive and the sill cannot be "
+                    "negative."),
+    "e_hueco_fuera": ("Hueco n.º {n}: se sale de la {f}.", "Opening no. {n} extends beyond the {f}."),
+    "e_hueco_alto": ("Hueco n.º {n}: supera la altura de la {f}.",
+                     "Opening no. {n} is higher than the {f}."),
+    "e_cub": ("El espesor y el ancho del panel de cubierta deben ser positivos.",
+              "Roof panel thickness and width must be positive."),
+    "c_hueco_inactivo": ("Hueco n.º {n}: la {f} no tiene paneles; el hueco no se genera.",
+                         "Opening no. {n}: the {f} has no panels; it is not generated."),
+    "c_hueco_perfil": ("Hueco n.º {n}: coincide con un perfil o pilar de la {f}.",
+                       "Opening no. {n} overlaps a post or column of the {f}."),
+    "c_hueco_cruz": ("Hueco n.º {n}: está en un vano con cruces de San Andrés de la {f}.",
+                     "Opening no. {n} lies in a braced bay of the {f}."),
+    "c_hueco_solape": ("Los huecos n.º {n} y n.º {m} se solapan.",
+                       "Openings no. {n} and no. {m} overlap."),
+    "n_hueco_basculante": ("Puerta basculante {n}", "Up-and-over door {n}"),
+    "n_hueco_corredera": ("Puerta corredera {n}", "Sliding door {n}"),
+    "n_hueco_ventana": ("Ventana {n}", "Window {n}"),
+    "n_cub": ("Cubierta", "Roof"),
+    "n_cub_l": ("Panel sándwich I-{k}", "Sandwich panel L-{k}"),
+    "n_cub_r": ("Panel sándwich D-{k}", "Sandwich panel R-{k}"),
+    "ly_hue": ("Fachada huecos", "Wall openings"),
+    "ly_cub": ("Cubierta", "Roof"),
+    "mt_carp": ("Carpintería metálica", "Metal joinery"),
+    "mt_vid": ("Vidrio", "Glass"),
+    "mt_cub": ("Panel sándwich", "Sandwich panel"),
+    "r_panel": ("Panel de hormigón — {f}", "Concrete panel — {f}"),
+    "r_hueco_basculante": ("Puerta basculante {w} × {h}", "Up-and-over door {w} × {h}"),
+    "r_hueco_corredera": ("Puerta corredera {w} × {h}", "Sliding door {w} × {h}"),
+    "r_hueco_ventana": ("Ventana {w} × {h}", "Window {w} × {h}"),
+    "r_cub": ("Panel sándwich de cubierta e = {e:.0f} mm, ancho {a} m",
+              "Sandwich roof panel t = {e:.0f} mm, width {a} m"),
+    "m_total_pan": ("TOTAL paneles de hormigón", "TOTAL concrete panels"),
+    "sum_hue": (" · {n} huecos", " · {n} openings"),
+    "sum_cub": (" · cubierta {m2} m²", " · roof {m2} m²"),
     "n_fach_frontal": ("Fachada piñón frontal", "Front gable wall"),
     "n_fach_posterior": ("Fachada piñón posterior", "Rear gable wall"),
     "n_fach_izq": ("Fachada lateral izquierda", "Left side wall"),
@@ -462,6 +536,10 @@ PINONES = ["frontal", "posterior"]
 U_SERIES = ("UPE", "UPN")
 POST_SERIES = ("HEA", "HEB", "IPE")
 PANEL_GAP = 0.01      # holgura del panel al alma del perfil, m
+HUECO_TYPES = ["basculante", "corredera", "ventana"]
+HUECO_KEYS = ("d", "ancho", "alto", "alfeizar")
+MARCO_PUERTA = 0.08   # ancho del cerco de puertas, m
+MARCO_VENTANA = 0.06  # ancho del marco de ventanas, m
 
 DEFAULTS = {
     # Geometría
@@ -496,18 +574,38 @@ DEFAULTS = {
     "paneles": True, "panel_e": 0.16,
     "fach_esquina": "UPE 200", "fach_intermedio": "HEA 200", "fach_sep": 6.0,
     "fach_holgura": 0.0,
+    # Huecos en las placas: fachada, tipo, distancia (desde la fachada lateral
+    # izquierda en los piñones; desde el pórtico 1 en los laterales), ancho,
+    # alto y alféizar (ventanas).
+    "huecos": [
+        {"fachada": "frontal", "tipo": "basculante", "d": 6.0, "ancho": 4.0, "alto": 4.5,
+         "alfeizar": 0.0},
+        {"fachada": "posterior", "tipo": "corredera", "d": 6.0, "ancho": 4.0, "alto": 4.5,
+         "alfeizar": 0.0},
+        {"fachada": "izq", "tipo": "ventana", "d": 6.5, "ancho": 2.0, "alto": 1.0,
+         "alfeizar": 4.0},
+        {"fachada": "izq", "tipo": "ventana", "d": 11.5, "ancho": 2.0, "alto": 1.0,
+         "alfeizar": 4.0},
+        {"fachada": "der", "tipo": "ventana", "d": 6.5, "ancho": 2.0, "alto": 1.0,
+         "alfeizar": 4.0},
+        {"fachada": "der", "tipo": "ventana", "d": 11.5, "ancho": 2.0, "alto": 1.0,
+         "alfeizar": 4.0},
+    ],
+    # Cubierta de panel sándwich sobre las correas
+    "cub_on": True, "cub_e": 0.04, "cub_ancho": 1.0, "cub_entrega": 0.10, "cub_vuelo": 0.05,
 }
 
 # Valores que se aplican a naves guardadas con versiones anteriores, para que
 # al editarlas o medirlas no aparezcan piezas que no tenían.
-LEGACY = {"arr_cub": False, "arr_fach": False,
+LEGACY = {"arr_cub": False, "arr_fach": False, "huecos": [], "cub_on": False,
           "fach_frontal": False, "fach_posterior": False, "fach_izq": False, "fach_der": False}
 
-LAYER_KEYS = ("est", "cor", "can", "pg", "arr", "fac", "pan")
+LAYER_KEYS = ("est", "cor", "can", "pg", "arr", "fac", "pan", "hue", "cub")
 MAT_RGB = {"est": (0.36, 0.42, 0.50), "cor": (0.72, 0.62, 0.30),
            "can": (0.80, 0.80, 0.82), "pg": (0.80, 0.45, 0.15),
            "arr": (0.25, 0.55, 0.35), "fac": (0.45, 0.50, 0.56),
-           "pan": (0.76, 0.76, 0.73)}
+           "pan": (0.76, 0.76, 0.73), "carp": (0.30, 0.32, 0.35),
+           "vid": (0.62, 0.78, 0.88), "cub": (0.66, 0.70, 0.74)}
 
 
 def layer_name(k: str) -> str:
@@ -547,12 +645,53 @@ def normalize(params, legacy: bool = True) -> dict:
         p["correa_tipo"] = "C"
     if p["arr_vanos"] not in BRACED_BAYS:
         p["arr_vanos"] = DEFAULTS["arr_vanos"]
+    p["huecos"] = _norm_huecos(p["huecos"])
     if p["fach_esquina"] not in PROFILES or p["fach_esquina"].split()[0] not in U_SERIES:
         p["fach_esquina"] = DEFAULTS["fach_esquina"]
     if (p["fach_intermedio"] not in PROFILES
             or p["fach_intermedio"].split()[0] not in POST_SERIES):
         p["fach_intermedio"] = DEFAULTS["fach_intermedio"]
     return p
+
+
+def _norm_huecos(value) -> list:
+    """Lista de huecos saneada; descarta las entradas incompletas."""
+    out = []
+    if not isinstance(value, (list, tuple)):
+        return out
+    for h in value:
+        if not isinstance(h, dict):
+            continue
+        if h.get("fachada") not in FACADES or h.get("tipo") not in HUECO_TYPES:
+            continue
+        try:
+            vals = {k: float(h.get(k, 0.0)) for k in HUECO_KEYS}
+        except (TypeError, ValueError):
+            continue
+        if h["tipo"] != "ventana":
+            vals["alfeizar"] = 0.0
+        out.append({"fachada": h["fachada"], "tipo": h["tipo"], **vals})
+    return out
+
+
+def _rect_minus(r, h) -> list:
+    """Rectángulo r = (u0, u1, z0, z1) menos el rectángulo h: hasta cuatro
+    rectángulos."""
+    a0, a1, b0, b1 = r
+    c0, c1, d0, d1 = h
+    if c0 >= a1 - 1e-9 or c1 <= a0 + 1e-9 or d0 >= b1 - 1e-9 or d1 <= b0 + 1e-9:
+        return [r]
+    out = []
+    if d0 > b0:
+        out.append((a0, a1, b0, d0))
+    if d1 < b1:
+        out.append((a0, a1, d1, b1))
+    m0, m1 = max(b0, d0), min(b1, d1)
+    if c0 > a0:
+        out.append((a0, c0, m0, m1))
+    if c1 < a1:
+        out.append((c1, a1, m0, m1))
+    return [x for x in out if x[1] - x[0] > 1e-4 and x[3] - x[2] > 1e-4]
 
 
 class Side:
@@ -707,7 +846,7 @@ class Geo:
         p = self.p
         out = self.purlin_check()
         if not p["grua"]:
-            return out + self.facade_warnings()
+            return out + self.facade_warnings() + self.opening_warnings()
         hm = PROFILES[p["mensula"]][0]
         hvc, bvc = PROFILES[p["viga_carril"]][:2]
         x = self.hp + p["mensula_vuelo"]
@@ -731,7 +870,7 @@ class Geo:
             out.append(tr("c_low"))
         if p["mensula_vuelo"] <= bvc / 2:
             out.append(tr("c_vuelo"))
-        out += self.facade_warnings()
+        out += self.facade_warnings() + self.opening_warnings()
         seen, uniq = set(), []
         for m in out:
             if m not in seen:
@@ -771,6 +910,7 @@ class Geo:
         e = p["panel_e"]
         if e <= 0:
             raise NaveError(tr("e_panel_e"))
+        self.opening_check()
         hosts = []
         if pin:
             hosts += [p["fach_esquina"], p["fach_intermedio"]]
@@ -860,23 +1000,168 @@ class Geo:
             return (self.tfp + self.p["panel_e"] + self.hp - self.tfp) / 2
         return self.hp / 2
 
+    # --- Sistema local de cada fachada: u a lo largo, t hacia el exterior --
+
+    def facade_frame(self, fk: str) -> tuple:
+        """(origen, dirección, longitud) de la fachada fk."""
+        if fk in PINONES:
+            off = self.bp / 2 + self.p["fach_holgura"] + self.pinon_depth()
+            lines = {"frontal": ((self.L, -off), (-1.0, 0.0)),
+                     "posterior": ((0.0, self.Ln + off), (1.0, 0.0))}
+            return (*lines[fk], self.L)
+        if fk == "izq":
+            return (0.0, 0.0), (0.0, 1.0), self.Ln
+        return (self.L, self.Ln), (0.0, -1.0), self.Ln
+
+    def panel_t(self, fk: str) -> tuple:
+        """Intervalo t del panel (t = 0 es la cara exterior de los perfiles)."""
+        e = self.p["panel_e"]
+        tf = self.panel_tf() if fk in PINONES else self.tfp
+        return -tf - e, -tf
+
+    def facade_spans(self, fk: str) -> list[tuple]:
+        return self.pinon_layout()[1] if fk in PINONES else self.lateral_spans()
+
+    def facade_posts(self, fk: str) -> list[tuple]:
+        """Intervalos u ocupados por perfiles o pilares en la fachada fk."""
+        if fk in PINONES:
+            posts = self.pinon_layout()[0]
+            bu = PROFILES[self.p["fach_esquina"]][1]
+            bh = PROFILES[self.p["fach_intermedio"]][1]
+            out = [(0.0, bu), (self.L - bu, self.L)]
+            out += [(q - bh / 2, q + bh / 2) for q in posts[1:-1]]
+            return out
+        return [(i * self.s - self.bp / 2, i * self.s + self.bp / 2) for i in range(self.n)]
+
+    def openings(self) -> list[dict]:
+        """Huecos en coordenadas de su fachada: u0, u1 (a lo largo), z0, z1."""
+        out = []
+        for k, h in enumerate(self.p["huecos"], 1):
+            fk, d, w = h["fachada"], h["d"], h["ancho"]
+            if fk == "frontal":
+                u0 = self.L - d - w
+            elif fk == "der":
+                u0 = self.Ln - d - w
+            else:
+                u0 = d
+            z0 = h["alfeizar"] if h["tipo"] == "ventana" else 0.0
+            out.append({**h, "n": k, "u0": u0, "u1": u0 + w, "z0": z0, "z1": z0 + h["alto"]})
+        return out
+
+    def openings_on(self, fk: str) -> list[dict]:
+        if not (self.p["paneles"] and self.p["fach_" + fk]):
+            return []
+        return [o for o in self.openings() if o["fachada"] == fk]
+
+    def opening_check(self) -> None:
+        """Errores de los huecos (lanza NaveError)."""
+        for o in self.openings():
+            fk = o["fachada"]
+            if not (self.p["paneles"] and self.p["fach_" + fk]):
+                continue
+            if o["ancho"] <= 0 or o["alto"] <= 0 or o["alfeizar"] < 0:
+                raise NaveError(tr("e_hueco_dim", n=o["n"]))
+            length = self.facade_frame(fk)[2]
+            if o["u0"] < -1e-6 or o["u1"] > length + 1e-6:
+                raise NaveError(tr("e_hueco_fuera", n=o["n"], f=tr("fk_" + fk)))
+            if o["z1"] > self.p["fach_h_" + fk] + 1e-6:
+                raise NaveError(tr("e_hueco_alto", n=o["n"], f=tr("fk_" + fk)))
+
+    def opening_warnings(self) -> list[str]:
+        p = self.p
+        out = []
+        ops = self.openings()
+        for o in ops:
+            fk, n = o["fachada"], o["n"]
+            if not (p["paneles"] and p["fach_" + fk]):
+                out.append(tr("c_hueco_inactivo", n=n, f=tr("fk_" + fk)))
+                continue
+            if any(o["u0"] < b - 1e-6 and o["u1"] > a + 1e-6 for a, b in self.facade_posts(fk)):
+                out.append(tr("c_hueco_perfil", n=n, f=tr("fk_" + fk)))
+            if fk not in PINONES and p["arr_fach"] and self.s > 0:
+                um = (o["u0"] + o["u1"]) / 2
+                y = um if fk == "izq" else self.Ln - um
+                if int(y // self.s) in self.braced_bays():
+                    out.append(tr("c_hueco_cruz", n=n, f=tr("fk_" + fk)))
+            for q in ops:
+                if (q["n"] > n and q["fachada"] == fk and q["u0"] < o["u1"] and q["u1"] > o["u0"]
+                        and q["z0"] < o["z1"] and q["z1"] > o["z0"]):
+                    out.append(tr("c_hueco_solape", n=n, m=q["n"]))
+        return out
+
+    def panel_pieces(self, fk: str) -> list[tuple]:
+        """Piezas de panel de la fachada fk, ya recortadas por los huecos:
+        (i, j, k, u0, u1, z0, z1)."""
+        holes = [(o["u0"], o["u1"], o["z0"], o["z1"]) for o in self.openings_on(fk)]
+        out = []
+        for i, (a, b) in enumerate(self.facade_spans(fk), 1):
+            for j, (z0, hz) in enumerate(self.courses(fk), 1):
+                rects = [(a, b, z0, z0 + hz)]
+                for hrect in holes:
+                    rects = [x for r in rects for x in _rect_minus(r, hrect)]
+                rects.sort(key=lambda r: (r[2], r[0]))
+                for k, (u0, u1, za, zb) in enumerate(rects, 1):
+                    out.append((i, j, k if len(rects) > 1 else 0, u0, u1, za, zb))
+        return out
+
     def panel_summary(self) -> dict:
-        """Paneles por fachada: {clave: (unidades, m², m³)}."""
+        """Paneles por fachada, descontados los huecos: {clave: (unidades, m², m³)}."""
         p = self.p
         out = {}
         if not p["paneles"]:
             return out
         for fk in self.facades_on():
-            nc = len(self.courses(fk))
-            if fk in PINONES:
-                spans = self.pinon_layout()[1]
-            else:
-                spans = self.lateral_spans()
-            if not spans:
+            pieces = self.panel_pieces(fk)
+            if not pieces:
                 continue
-            area = sum(b - a for a, b in spans) * p["fach_h_" + fk]
-            out[fk] = (len(spans) * nc, area, area * p["panel_e"])
+            area = sum((u1 - u0) * (z1 - z0) for _i, _j, _k, u0, u1, z0, z1 in pieces)
+            out[fk] = (len(pieces), area, area * p["panel_e"])
         return out
+
+    # --- Cubierta de panel sándwich ------------------------------------------
+
+    def roof_check(self) -> None:
+        p = self.p
+        if p["cub_on"] and (p["cub_e"] <= 0 or p["cub_ancho"] <= 0.1):
+            raise NaveError(tr("e_cub"))
+
+    def roof_extent(self) -> tuple:
+        """Extremos de la cubierta en Y: (y inicial, y final)."""
+        p = self.p
+        ext = []
+        for fk in PINONES:
+            if p["fach_" + fk]:
+                base = self.bp / 2 + p["fach_holgura"] + self.pinon_depth()
+            else:
+                base = self.bp / 2
+            ext.append(max(base, p["correa_vuelo"]) + p["cub_vuelo"])
+        return -ext[0], self.Ln + ext[1]
+
+    def roof_x0(self) -> float:
+        """Borde inferior de la cubierta (abscisa del faldón)."""
+        p = self.p
+        if p["canalon"]:
+            return self.hp + p["canalon_a"] - p["cub_entrega"]
+        return -p["cub_entrega"]
+
+    def roof_modules(self) -> list[tuple]:
+        """Módulos de panel en Y: (y0, y1)."""
+        y0, y1 = self.roof_extent()
+        wd = self.p["cub_ancho"]
+        out, y = [], y0
+        while y < y1 - 1e-6:
+            out.append((y, min(y + wd, y1)))
+            y += wd
+        return out
+
+    def roof_summary(self) -> tuple | None:
+        """(unidades, m² en verdadera magnitud) de la cubierta."""
+        if not self.p["cub_on"]:
+            return None
+        mods = self.roof_modules()
+        length = sum((self.side(sd).xs - self.roof_x0()) / self.ca for sd in ("l", "r"))
+        y0, y1 = self.roof_extent()
+        return 2 * len(mods), length * (y1 - y0)
 
     def notes(self) -> list[str]:
         """Avisos informativos (no bloquean)."""
@@ -1355,7 +1640,6 @@ class _Builder:
         fac = _paint(self.scene, "fac")
         pan = _paint(self.scene, "pan") if p["paneles"] else None
         ly_f, ly_p = layer_name("fac"), layer_name("pan")
-        e = p["panel_e"]
 
         def box(s0, s1, t0, t1, height):
             """Prisma rectangular (s, t, z) compartido entre paneles iguales."""
@@ -1381,47 +1665,144 @@ class _Builder:
                 return m
             return self.cached(("post", kind, round(H, 6)), make)
 
-        groups = []
-        if any(fk in PINONES for fk in g.facades_on()):
-            tf = g.panel_tf()
-            posts, spans = g.pinon_layout()
-            for fk, origin, d in g.pinon_lines():
-                H = p["fach_h_" + fk]
-                F = _frame_matrix(origin, d)
+        def at_fn(fk):
+            origin, d, _len = g.facade_frame(fk)
+            F = _frame_matrix(origin, d)
 
-                def at(s_, z=0.0, F=F):
-                    M = QMatrix4x4(F)
-                    M.translate(QVector3D(s_, 0, z))
-                    return M
-                kids = [_group(post("u0", H), tr("n_post_c", prof=p["fach_esquina"], k=1),
-                               at(0.0), layer=ly_f, ifc="IfcColumn"),
-                        _group(post("u1", H), tr("n_post_c", prof=p["fach_esquina"], k=2),
-                               at(g.L), layer=ly_f, ifc="IfcColumn")]
+            def at(u, z=0.0):
+                M = QMatrix4x4(F)
+                M.translate(QVector3D(u, 0, z))
+                return M
+            return at
+
+        def panel_groups(fk, at):
+            t0, t1 = g.panel_t(fk)
+            kids = []
+            for i, j, k, u0, u1, z0, z1 in g.panel_pieces(fk):
+                name = tr("n_panel", i=i, j=j) + (f".{k}" if k else "")
+                kids.append(_group(box(0, u1 - u0, t0, t1, z1 - z0), name, at(u0, z0),
+                                   layer=ly_p, ifc="IfcWall"))
+            return kids
+
+        groups = []
+        for fk in g.facades_on():
+            at = at_fn(fk)
+            kids = []
+            if fk in PINONES:
+                H = p["fach_h_" + fk]
+                posts = g.pinon_layout()[0]
+                kids += [_group(post("u0", H), tr("n_post_c", prof=p["fach_esquina"], k=1),
+                                at(0.0), layer=ly_f, ifc="IfcColumn"),
+                         _group(post("u1", H), tr("n_post_c", prof=p["fach_esquina"], k=2),
+                                at(g.L), layer=ly_f, ifc="IfcColumn")]
                 for k, s_ in enumerate(posts[1:-1], 1):
                     kids.append(_group(post("h", H), f"{p['fach_intermedio']} {k}", at(s_),
                                        layer=ly_f, ifc="IfcColumn"))
-                if p["paneles"]:
-                    for i, (a, b) in enumerate(spans, 1):
-                        for j, (z0, hz) in enumerate(g.courses(fk), 1):
-                            kids.append(_group(box(0, b - a, -tf - e, -tf, hz),
-                                               tr("n_panel", i=i, j=j), at(a, z0),
-                                               layer=ly_p, ifc="IfcWall"))
-                groups.append(_container(tr("n_fach_" + fk), kids, ly_f))
-        spans = g.lateral_spans()
-        if spans and p["paneles"]:
-            x0, x1 = g.tfp, g.tfp + e
-            for fk, sd in (("izq", "l"), ("der", "r")):
-                if not p["fach_" + fk]:
-                    continue
-                kids = []
-                for i, (y0, y1) in enumerate(spans, 1):
-                    for j, (z0, hz) in enumerate(g.courses(fk), 1):
-                        M = _T(0, y0, z0)
-                        kids.append(_group(box(x0, x1, 0, y1 - y0, hz), tr("n_panel", i=i, j=j),
-                                           M if sd == "l" else self.R * M,
-                                           layer=ly_p, ifc="IfcWall"))
-                groups.append(_container(tr("n_fach_" + fk), kids, ly_p))
+            if p["paneles"]:
+                kids += panel_groups(fk, at)
+                kids += self.opening_groups(fk, at)
+            if kids:
+                groups.append(_container(tr("n_fach_" + fk), kids,
+                                         ly_f if fk in PINONES else ly_p))
         return groups
+
+    # --- Carpintería de los huecos ------------------------------------------
+
+    def opening_mesh(self, o, t0, t1):
+        """Carpintería de un hueco en coordenadas de su fachada, con u = 0 en el
+        borde izquierdo del hueco (vista exterior desde el origen de u)."""
+        carp = _paint(self.scene, "carp")
+        w, z0, z1 = o["ancho"], o["z0"], o["z1"]
+        tc = (t0 + t1) / 2
+
+        def make():
+            m = _mesh()
+
+            def blk(u0, u1, ta, tb, za, zb, attrs=carp):
+                if u1 - u0 > 1e-4 and tb - ta > 1e-4 and zb - za > 1e-4:
+                    prism(m, [(u0, ta, za), (u1, ta, za), (u1, tb, za), (u0, tb, za)],
+                          (0, 0, zb - za), attrs)
+            if o["tipo"] == "ventana":
+                f = MARCO_VENTANA
+                blk(0, f, t0, t1, z0, z1)
+                blk(w - f, w, t0, t1, z0, z1)
+                blk(f, w - f, t0, t1, z1 - f, z1)
+                blk(f, w - f, t0, t1, z0, z0 + f)
+                blk(f, w - f, tc - 0.004, tc + 0.004, z0 + f, z1 - f, _paint(self.scene, "vid"))
+                # vierteaguas exterior
+                blk(-0.03, w + 0.03, t1, t1 + 0.04, z0 - 0.02, z0)
+            else:
+                f = MARCO_PUERTA
+                blk(0, f, t0, t1, z0, z1)
+                blk(w - f, w, t0, t1, z0, z1)
+                blk(f, w - f, t0, t1, z1 - f, z1)
+                if o["tipo"] == "basculante":
+                    blk(f, w - f, tc - 0.02, tc + 0.02, z0 + 0.01, z1 - f)
+                    # nervios horizontales de la hoja
+                    nr = max(1, int((z1 - f - z0) / 0.6))
+                    for r in range(1, nr):
+                        zr = z0 + r * (z1 - f - z0) / nr
+                        blk(f + 0.02, w - f - 0.02, tc + 0.02, tc + 0.035, zr - 0.03, zr + 0.03)
+                else:
+                    # corredera exterior: hoja colgada por fuera y guía superior
+                    ta, tb = 0.03, 0.07
+                    blk(-0.10, w + 0.10, ta, tb, z0 + 0.01, z1 + 0.10)
+                    if o["u0"] - w - 0.2 >= 0:
+                        g0, g1 = -w - 0.20, w + 0.10
+                    else:
+                        g0, g1 = -0.10, 2 * w + 0.20
+                    blk(g0, g1, 0.01, 0.11, z1 + 0.10, z1 + 0.22)
+            return m
+        key = ("hueco", o["tipo"], round(w, 5), round(z0, 5), round(z1, 5), round(t0, 5),
+               round(t1, 5), o["u0"] - w - 0.2 >= 0 if o["tipo"] == "corredera" else None)
+        return self.cached(key, make)
+
+    def opening_groups(self, fk, at) -> list:
+        t0, t1 = self.g.panel_t(fk)
+        ly = layer_name("hue")
+        out = []
+        for o in self.g.openings_on(fk):
+            ifc = "IfcWindow" if o["tipo"] == "ventana" else "IfcDoor"
+            out.append(_group(self.opening_mesh(o, t0, t1), tr("n_hueco_" + o["tipo"], n=o["n"]),
+                              at(o["u0"]), layer=ly, ifc=ifc))
+        return out
+
+    # --- Cubierta de panel sándwich ------------------------------------------
+
+    def roof(self) -> list:
+        p, g = self.p, self.g
+        if not p["cub_on"]:
+            return []
+        g.roof_check()
+        attrs = _paint(self.scene, "cub")
+        ly = layer_name("cub")
+        _poly, _kg, hc = g.purlin_section()
+        e = p["cub_e"]
+        x0 = g.roof_x0()
+        L = g.L
+        kids = []
+        for sd in ("l", "r"):
+            side = g.side(sd)
+            xs = side.xs
+
+            def zb(x, side=side):            # cara superior de las correas
+                return side.z_top(x) + hc / g.ca
+
+            sec = [(x0, zb(x0)), (xs, zb(xs)), (xs, zb(xs) + e / g.ca),
+                   (x0 - g.sa * e, zb(x0) + g.ca * e)]
+            if sd == "r":
+                sec = [(L - x, z) for x, z in sec]
+
+            def mesh_for(width, sec=sec, sd=sd):
+                def make():
+                    m = _mesh()
+                    prism(m, [(x, 0.0, z) for x, z in sec], (0, width, 0), attrs)
+                    return m
+                return self.cached(("cub", sd, round(width, 5)), make)
+            for k, (y0, y1) in enumerate(g.roof_modules(), 1):
+                kids.append(_group(mesh_for(y1 - y0), tr("n_cub_" + sd, k=k), _T(0, y0, 0),
+                                   layer=ly, ifc="IfcCovering"))
+        return [_container(tr("n_cub"), kids, ly)]
 
 
 def _frame_matrix(origin, d) -> QMatrix4x4:
@@ -1439,12 +1820,16 @@ def build_nave(scene, params) -> list:
     p = normalize(params)
     b = _Builder(scene, p)
     out = (b.frames() + b.purlins() + b.gutters() + b.runway() + b.bracing()
-           + b.facades())
+           + b.facades() + b.roof())
     keys = ["est", "cor"] + (["can"] if p["canalon"] else []) + (["pg"] if p["grua"] else [])
     if b.g.braced_bays():
         keys.append("arr")
     if b.g.has_facade():
         keys += ["fac"] + (["pan"] if p["paneles"] else [])
+        if any(b.g.openings_on(fk) for fk in b.g.facades_on()):
+            keys.append("hue")
+    if p["cub_on"]:
+        keys.append("cub")
     _ensure_layers(scene, keys)
     return out
 
@@ -1561,6 +1946,31 @@ def panel_rows(params) -> list[tuple]:
     return [(tr("fk_" + fk), u, a, v) for fk, (u, a, v) in g.panel_summary().items()]
 
 
+def closure_rows(params) -> list[tuple]:
+    """Cerramientos y carpinterías: (concepto, unidades, m², m³ o None)."""
+    p = normalize(params)
+    g = Geo(p)
+    rows = []
+    if g.has_facade():
+        g.facade_check()
+        for fk, (u, a, v) in g.panel_summary().items():
+            rows.append((tr("r_panel", f=tr("fk_" + fk)), u, a, v))
+        grp: dict = {}
+        for o in g.openings():
+            if not g.openings_on(o["fachada"]):
+                continue
+            key = (o["tipo"], round(o["ancho"], 3), round(o["alto"], 3))
+            grp[key] = grp.get(key, 0) + 1
+        for (t, w, h), n in sorted(grp.items()):
+            rows.append((tr("r_hueco_" + t, w=_num(w, 2), h=_num(h, 2)), n, n * w * h, None))
+    rs = g.roof_summary()
+    if rs:
+        g.roof_check()
+        rows.append((tr("r_cub", e=p["cub_e"] * 1000, a=_num(p["cub_ancho"], 2)), rs[0], rs[1],
+                     None))
+    return rows
+
+
 def summary(params) -> str:
     p = normalize(params)
     g = Geo(p)
@@ -1571,6 +1981,12 @@ def summary(params) -> str:
     pr = panel_rows(p)
     if pr:
         txt += tr("sum_pan", u=sum(r[1] for r in pr), m2=_num(sum(r[2] for r in pr), 1))
+    nh = len([o for o in g.openings() if g.openings_on(o["fachada"])]) if g.has_facade() else 0
+    if nh:
+        txt += tr("sum_hue", n=nh)
+    rs = g.roof_summary()
+    if rs:
+        txt += tr("sum_cub", m2=_num(rs[1], 1))
     return txt
 
 
@@ -1737,12 +2153,12 @@ class NaveDialog:
     @classmethod
     def _ask_once(cls, viewport, p0, title_fn):
         from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                                       QDoubleSpinBox, QFormLayout, QGridLayout, QLabel,
-                                       QMessageBox, QSpinBox, QTabWidget, QVBoxLayout,
-                                       QWidget)
+                                       QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout,
+                                       QHeaderView, QLabel, QMessageBox, QPushButton, QSpinBox,
+                                       QTableWidget, QTabWidget, QVBoxLayout, QWidget)
         dlg = QDialog(viewport.window())
         dlg.setWindowTitle(f"{title()} — {title_fn()}")
-        dlg.setMinimumWidth(760)
+        dlg.setMinimumWidth(880)
         lay = QVBoxLayout(dlg)
         top = QFormLayout()
         lang_cb = QComboBox()
@@ -1951,6 +2367,83 @@ class NaveDialog:
         pnl.toggled.connect(sync_fach)
         sync_fach()
 
+        f = page("tab_huecos")
+        htbl = QTableWidget(0, 6)
+        htbl.setHorizontalHeaderLabels(list(tr("hh")))
+        htbl.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        htbl.setMinimumHeight(220)
+        w["huecos"] = htbl
+        changed = lambda *_a: refresh()  # noqa: E731
+
+        def spin(val, lo=0.0, hi=200.0):
+            sb = QDoubleSpinBox()
+            sb.setRange(lo, hi)
+            sb.setDecimals(2)
+            sb.setSingleStep(0.1)
+            sb.setSuffix(" m")
+            sb.setValue(val)
+            sb.valueChanged.connect(changed)
+            return sb
+
+        def add_row(h):
+            r = htbl.rowCount()
+            htbl.insertRow(r)
+            cf = QComboBox()
+            for fk in FACADES:
+                lab = tr("fk_" + fk)
+                cf.addItem(lab[:1].upper() + lab[1:], fk)
+            cf.setCurrentIndex(FACADES.index(h["fachada"]))
+            ct = QComboBox()
+            for t in HUECO_TYPES:
+                ct.addItem(tr("ht_" + t), t)
+            ct.setCurrentIndex(HUECO_TYPES.index(h["tipo"]))
+            alf = spin(h["alfeizar"], 0.0, 50.0)
+            alf.setEnabled(h["tipo"] == "ventana")
+            ct.currentIndexChanged.connect(lambda _i, ct=ct, alf=alf:
+                                           alf.setEnabled(ct.currentData() == "ventana"))
+            for cb in (cf, ct):
+                cb.currentIndexChanged.connect(changed)
+            cells = [cf, ct, spin(h["d"]), spin(h["ancho"], 0.1, 50.0),
+                     spin(h["alto"], 0.1, 50.0), alf]
+            for c, wd in enumerate(cells):
+                htbl.setCellWidget(r, c, wd)
+
+        for h in p0["huecos"]:
+            add_row(h)
+        f.addRow(htbl)
+        hb = QWidget()
+        hl = QHBoxLayout(hb)
+        hl.setContentsMargins(0, 0, 0, 0)
+        b_add, b_del = QPushButton(tr("b_add")), QPushButton(tr("b_del"))
+        hl.addWidget(b_add)
+        hl.addWidget(b_del)
+        hl.addStretch(1)
+        f.addRow(hb)
+
+        def new_row():
+            add_row({"fachada": "frontal", "tipo": "basculante", "d": 1.0, "ancho": 3.0,
+                     "alto": 3.5, "alfeizar": 1.0})
+            refresh()
+
+        def del_row():
+            r = htbl.currentRow()
+            if r < 0:
+                r = htbl.rowCount() - 1
+            if r >= 0:
+                htbl.removeRow(r)
+                refresh()
+        b_add.clicked.connect(new_row)
+        b_del.clicked.connect(del_row)
+        note(f, "f_huecos_note")
+
+        f = page("tab_cub")
+        cub = check(f, "cub_on", "f_cub")
+        enable_with(cub, [mm(f, "cub_e", "f_cub_e", 300.0, 0),
+                          length(f, "cub_ancho", "f_cub_ancho", 0.2, 3.0, 3, 0.05),
+                          length(f, "cub_entrega", "f_cub_entrega", 0.0, 1.0, 3, 0.01),
+                          length(f, "cub_vuelo", "f_cub_vuelo", 0.0, 2.0, 3, 0.01)])
+        note(f, "f_cub_note")
+
         info = QLabel()
         info.setWordWrap(True)
         lay.addWidget(info)
@@ -1966,6 +2459,14 @@ class NaveDialog:
                     out[k] = wd.value()
                 elif isinstance(wd, QDoubleSpinBox):
                     out[k] = wd.value() / 1000 if wd.property("mm") else wd.value()
+                elif isinstance(wd, QTableWidget):
+                    rows = []
+                    for r in range(wd.rowCount()):
+                        c = [wd.cellWidget(r, j) for j in range(6)]
+                        rows.append({"fachada": c[0].currentData(), "tipo": c[1].currentData(),
+                                     "d": c[2].value(), "ancho": c[3].value(),
+                                     "alto": c[4].value(), "alfeizar": c[5].value()})
+                    out[k] = rows
                 elif wd.property("coded"):
                     out[k] = wd.currentData()
                 else:
@@ -2057,19 +2558,20 @@ class MeasureDialog:
         tbl.setEditTriggers(QTableWidget.NoEditTriggers)
         lay.addWidget(tbl)
         lay.addWidget(QLabel(tr("m_note")))
-        prs = panel_rows(nave_data(nave).get("params"))
+        prs = closure_rows(nave_data(nave).get("params"))
         if prs:
             ph = list(tr("ph"))
             ptbl = QTableWidget(len(prs) + 1, len(ph))
             ptbl.setHorizontalHeaderLabels(ph)
             lines += ["", "\t".join(ph)]
             for i, (fa, u, a, v) in enumerate(prs):
-                vals = [fa, str(u), _num(a, 2), _num(v, 3)]
+                vals = [fa, str(u), _num(a, 2), "" if v is None else _num(v, 3)]
                 lines.append("\t".join(vals))
                 for j, val in enumerate(vals):
                     ptbl.setItem(i, j, QTableWidgetItem(val))
-            tot = [tr("m_total"), str(sum(r[1] for r in prs)),
-                   _num(sum(r[2] for r in prs), 2), _num(sum(r[3] for r in prs), 3)]
+            pan = [r for r in prs if r[3] is not None]
+            tot = [tr("m_total_pan"), str(sum(r[1] for r in pan)),
+                   _num(sum(r[2] for r in pan), 2), _num(sum(r[3] for r in pan), 3)]
             lines.append("\t".join(tot))
             for j, val in enumerate(tot):
                 ptbl.setItem(len(prs), j, QTableWidgetItem(val))
