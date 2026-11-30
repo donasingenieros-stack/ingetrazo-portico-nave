@@ -80,7 +80,7 @@ from core.history import SnapshotImport
 
 log = logging.getLogger("ingetrazo.plugins.portico_nave")
 
-__version__ = "1.4"
+__version__ = "1.5"
 
 KEY = Path(__file__).stem            # = ExtensionApp.key
 STEEL = 7850.0                       # kg/m³
@@ -213,6 +213,7 @@ _S = {
     "ph": (("Concepto", "Ud.", "Superficie (m²)", "Volumen (m³)"),
            ("Item", "No.", "Area (m²)", "Volume (m³)")),
     "o_paneles": ("Paneles", "Panels"),
+    "o_version": ("Versión de la extensión", "Extension version"),
     # Huecos y cubierta
     "tab_huecos": ("Huecos", "Openings"),
     "tab_cub": ("Cubierta", "Roof"),
@@ -481,6 +482,11 @@ def tr(key: str, **kw):
 
 def title() -> str:
     return tr("title")
+
+
+def title_v() -> str:
+    """Título con la versión, para identificar el archivo instalado."""
+    return f"{tr('title')} {__version__}"
 
 
 def _num(v: float, d: int = 0) -> str:
@@ -2663,7 +2669,7 @@ class NaveDialog:
         from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                        QFormLayout, QLabel, QMessageBox, QVBoxLayout)
         dlg = QDialog(viewport.window())
-        dlg.setWindowTitle(f"{title()} — {title_fn()}")
+        dlg.setWindowTitle(f"{title_v()} — {title_fn()}")
         dlg.setMinimumWidth(880)
         lay = QVBoxLayout(dlg)
         top = QFormLayout()
@@ -2767,7 +2773,7 @@ class NavePanel:
         from PySide6.QtWidgets import QDockWidget, QScrollArea, QVBoxLayout, QWidget
         self.vp = viewport
         win = viewport.window()
-        self.dock = QDockWidget(title(), win)
+        self.dock = QDockWidget(title_v(), win)
         self.dock.setObjectName("portico_nave_panel")
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -2895,7 +2901,7 @@ class MeasureDialog:
             _warn(viewport, str(exc))
             return
         dlg = QDialog(viewport.window())
-        dlg.setWindowTitle(f"{title()} — {tr('t_meas', name=nave.name)}")
+        dlg.setWindowTitle(f"{title_v()} — {tr('t_meas', name=nave.name)}")
         lay = QVBoxLayout(dlg)
         heads = list(tr("mh"))
         tbl = QTableWidget(len(rows) + 1, len(heads))
@@ -2981,7 +2987,7 @@ def outliner_kind(group):
     return {"type": tr("nave"), "props": [
         (tr("o_luz"), f"{g.L:.2f} m"), (tr("o_long"), f"{g.Ln:.2f} m"),
         (tr("o_alero"), alero), (tr("o_port"), port),
-        (tr("o_acero"), f"{_num(kg)} kg")] + (
+        (tr("o_acero"), f"{_num(kg)} kg"), (tr("o_version"), __version__)] + (
         [(tr("o_paneles"), f"{sum(r[1] for r in panel_rows(p))} "
           f"({_num(sum(r[2] for r in panel_rows(p)), 1)} m²)")] if panel_rows(p) else [])}
 

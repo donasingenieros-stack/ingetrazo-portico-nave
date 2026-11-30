@@ -86,6 +86,24 @@ EN 1993-1-1).
 Probada con IngeTrazo 0.6.2.1. La API de extensiones de IngeTrazo no es aún
 estable (serie 0.x).
 
+## Historial de versiones
+
+- **1.5** — Fachadas en peto por encima del alero; cubierta hasta la cara
+  interior de la placa del piñón; vista previa en tiempo real y panel lateral
+  de nave; puerta basculante de chapa tipo Pegaso con apertura regulable y
+  puerta de paso de hombre; puerta peatonal.
+- **1.4** — Huecos en las placas (puerta basculante, corredera y ventana) y
+  cubierta de panel sándwich.
+- **1.3** — Nombre «Acero: nave de pórticos».
+- **1.2** — Fachadas de paneles en las cuatro fachadas, perfiles U de
+  esquina, canalón sobre el dintel y correas referidas al extremo del dintel.
+- **1.1** — Cruces de San Andrés, aleros distintos, interfaz en inglés y
+  dintel de pórticos extremos.
+- **1.0** — Primera versión publicada.
+
+La versión instalada figura en el título del cuadro de parámetros, del
+panel lateral y de la medición, y en el Explorador al seleccionar la nave.
+
 ## Licencia
 
 GPL-3.0-or-later. © 2026 José María Martín García-Donas (Donas Ingenieros).
