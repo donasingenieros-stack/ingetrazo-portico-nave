@@ -101,6 +101,10 @@ _S = {
     "m_new": ("Nueva nave…", "New shed…"),
     "m_edit": ("Editar nave…", "Edit shed…"),
     "m_meas": ("Medición de acero…", "Steel take-off…"),
+    "m_panel": ("Panel de nave (tiempo real)", "Shed panel (real time)"),
+    "f_live": ("Vista previa en tiempo real en el dibujo", "Real-time preview in the drawing"),
+    "f_panel_live": ("los cambios se aplican en tiempo real; cada pausa es un paso de deshacer.",
+                     "changes apply in real time; each pause is one undo step."),
     "t_new": ("Nueva nave", "New shed"),
     "t_edit": ("Editar — {name}", "Edit — {name}"),
     "t_meas": ("Medición de acero — {name}", "Steel take-off — {name}"),
@@ -216,7 +220,11 @@ _S = {
            ("Wall", "Type", "Distance", "Width", "Height", "Sill")),
     "ht_basculante": ("Puerta basculante", "Up-and-over door"),
     "ht_corredera": ("Puerta corredera", "Sliding door"),
+    "ht_peatonal": ("Puerta peatonal", "Pedestrian door"),
     "ht_ventana": ("Ventana", "Window"),
+    "f_basc_ap": ("Apertura de las puertas basculantes", "Up-and-over door opening"),
+    "f_basc_paso": ("Puerta de paso de hombre en las basculantes (0,90 × 2,10 m)",
+                    "Wicket door in the up-and-over doors (0.90 × 2.10 m)"),
     "b_add": ("Añadir hueco", "Add opening"),
     "b_del": ("Eliminar hueco", "Remove opening"),
     "f_huecos_note": ("Distancia al borde del hueco: en los piñones, desde la cara exterior de "
@@ -262,6 +270,7 @@ _S = {
                        "Openings no. {n} and no. {m} overlap."),
     "n_hueco_basculante": ("Puerta basculante {n}", "Up-and-over door {n}"),
     "n_hueco_corredera": ("Puerta corredera {n}", "Sliding door {n}"),
+    "n_hueco_peatonal": ("Puerta peatonal {n}", "Pedestrian door {n}"),
     "n_hueco_ventana": ("Ventana {n}", "Window {n}"),
     "n_cub": ("Cubierta", "Roof"),
     "n_cub_l": ("Panel sándwich I-{k}", "Sandwich panel L-{k}"),
@@ -272,7 +281,12 @@ _S = {
     "mt_vid": ("Vidrio", "Glass"),
     "mt_cub": ("Panel sándwich", "Sandwich panel"),
     "r_panel": ("Panel de hormigón — {f}", "Concrete panel — {f}"),
-    "r_hueco_basculante": ("Puerta basculante {w} × {h}", "Up-and-over door {w} × {h}"),
+    "r_hueco_basculante": ("Puerta basculante de chapa tipo Pegaso {w} × {h}",
+                           "Up-and-over door, Pegaso-type sheet, {w} × {h}"),
+    "r_paso": ("Puerta de paso de hombre en hoja basculante {w} × {h}",
+               "Wicket door in up-and-over leaf {w} × {h}"),
+    "r_hueco_peatonal": ("Puerta peatonal de chapa tipo Pegaso {w} × {h}",
+                         "Pedestrian door, Pegaso-type sheet, {w} × {h}"),
     "r_hueco_corredera": ("Puerta corredera {w} × {h}", "Sliding door {w} × {h}"),
     "r_hueco_ventana": ("Ventana {w} × {h}", "Window {w} × {h}"),
     "r_cub": ("Panel sándwich de cubierta e = {e:.0f} mm, ancho {a} m",
@@ -541,10 +555,12 @@ PINONES = ["frontal", "posterior"]
 U_SERIES = ("UPE", "UPN")
 POST_SERIES = ("HEA", "HEB", "IPE")
 PANEL_GAP = 0.01      # holgura del panel al alma del perfil, m
-HUECO_TYPES = ["basculante", "corredera", "ventana"]
+HUECO_TYPES = ["basculante", "corredera", "peatonal", "ventana"]
 HUECO_KEYS = ("d", "ancho", "alto", "alfeizar")
 MARCO_PUERTA = 0.08   # ancho del cerco de puertas, m
 MARCO_VENTANA = 0.06  # ancho del marco de ventanas, m
+PEGASO_PASO = 0.12    # paso de los nervios de la chapa tipo Pegaso, m
+PASO_ANCHO, PASO_ALTO = 0.90, 2.10   # puerta de paso de hombre en la basculante, m
 
 DEFAULTS = {
     # Geometría
@@ -597,6 +613,9 @@ DEFAULTS = {
          "alfeizar": 4.0},
     ],
     # Cubierta de panel sándwich sobre las correas
+    # Puerta basculante: apertura (0 = cerrada, 100 = abierta del todo) y
+    # puerta de paso de hombre en la hoja
+    "basc_apertura": 100, "basc_paso": True,
     "cub_on": True, "cub_e": 0.04, "cub_ancho": 1.0, "cub_entrega": 0.10, "cub_vuelo": 0.05,
 }
 
@@ -1146,8 +1165,11 @@ class Geo:
         ext = []
         for fk in PINONES:
             if self.parapet(fk):
-                # contra la cara interior de los perfiles del piñón
-                ext.append(self.bp / 2 + p["fach_holgura"])
+                # hasta la cara interior de la placa del piñón (o de sus perfiles)
+                inner = self.bp / 2 + p["fach_holgura"]
+                if p["paneles"]:
+                    inner += self.pinon_depth() - self.panel_tf() - p["panel_e"]
+                ext.append(inner)
                 continue
             if p["fach_" + fk]:
                 base = self.bp / 2 + p["fach_holgura"] + self.pinon_depth()
@@ -1751,17 +1773,12 @@ class _Builder:
                 # vierteaguas exterior
                 blk(-0.03, w + 0.03, t1, t1 + 0.04, z0 - 0.02, z0)
             else:
-                f = MARCO_PUERTA
+                f = MARCO_PUERTA if o["tipo"] != "peatonal" else MARCO_VENTANA
                 blk(0, f, t0, t1, z0, z1)
                 blk(w - f, w, t0, t1, z0, z1)
                 blk(f, w - f, t0, t1, z1 - f, z1)
-                if o["tipo"] == "basculante":
-                    blk(f, w - f, tc - 0.02, tc + 0.02, z0 + 0.01, z1 - f)
-                    # nervios horizontales de la hoja
-                    nr = max(1, int((z1 - f - z0) / 0.6))
-                    for r in range(1, nr):
-                        zr = z0 + r * (z1 - f - z0) / nr
-                        blk(f + 0.02, w - f - 0.02, tc + 0.02, tc + 0.035, zr - 0.03, zr + 0.03)
+                if o["tipo"] in ("basculante", "peatonal"):
+                    self._pegaso_leaf(m, o, f, tc, carp)
                 else:
                     # corredera exterior: hoja colgada por fuera y guía superior
                     ta, tb = 0.03, 0.07
@@ -1773,8 +1790,54 @@ class _Builder:
                     blk(g0, g1, 0.01, 0.11, z1 + 0.10, z1 + 0.22)
             return m
         key = ("hueco", o["tipo"], round(w, 5), round(z0, 5), round(z1, 5), round(t0, 5),
-               round(t1, 5), o["u0"] - w - 0.2 >= 0 if o["tipo"] == "corredera" else None)
+               round(t1, 5), o["u0"] - w - 0.2 >= 0 if o["tipo"] == "corredera" else None,
+               (self.p["basc_apertura"], self.p["basc_paso"]) if o["tipo"] == "basculante"
+               else None)
         return self.cached(key, make)
+
+    def _pegaso_leaf(self, m, o, f, tc, attrs) -> None:
+        """Hoja de chapa tipo Pegaso (nervios horizontales). En la basculante,
+        la hoja gira en torno a un eje situado a un tercio de su altura desde
+        arriba: abierta, queda horizontal bajo el dintel, dos tercios hacia el
+        exterior; lleva puerta de paso de hombre si se pide."""
+        w, z0, z1 = o["ancho"], o["z0"], o["z1"]
+        h = z1 - f - z0 - 0.01
+        basc = o["tipo"] == "basculante"
+        pct = max(0.0, min(100.0, self.p["basc_apertura"])) / 100 if basc else 0.0
+        th = math.radians(90.0 * pct)
+        sn, cs = math.sin(th), math.cos(th)
+        # el canto superior de la hoja corre por las guías bajo el dintel
+        zp = (z1 - f) - (h / 3) * cs - 0.03 * sn
+
+        def to_tz(sv, nv):
+            # sv a lo largo de la hoja (0 = canto inferior), nv normal (+ exterior)
+            return (tc + (sv - 2 * h / 3) * -sn + nv * cs, zp + (sv - 2 * h / 3) * cs + nv * sn)
+
+        def leaf(u0, u1, s0, s1, n0, n1):
+            if u1 - u0 < 1e-4 or s1 - s0 < 1e-4:
+                return
+            cap = [(u0, *to_tz(s0, n0)), (u0, *to_tz(s1, n0)), (u0, *to_tz(s1, n1)),
+                   (u0, *to_tz(s0, n1))]
+            prism(m, cap, (u1 - u0, 0, 0), attrs)
+        a0, a1 = f + 0.003, w - f - 0.003
+        leaf(a0, a1, 0.0, h, -0.02, 0.02)
+        sv = PEGASO_PASO / 2
+        while sv < h - 0.02:
+            leaf(a0 + 0.01, a1 - 0.01, sv - 0.015, sv + 0.015, 0.02, 0.03)
+            sv += PEGASO_PASO
+        # tirador
+        hx = a1 - 0.12 if not basc else (a0 + a1) / 2
+        hs = 1.0 if not basc else 0.15
+        leaf(hx - 0.06, hx + 0.06, hs, hs + 0.03, 0.03, 0.07)
+        if basc and self.p["basc_paso"] and a1 - a0 >= PASO_ANCHO + 0.6:
+            p1 = a1 - 0.30
+            p0 = p1 - PASO_ANCHO
+            ph = min(PASO_ALTO, h - 0.30)
+            e0, e1 = 0.03, 0.045                       # cerco de la puerta de paso
+            leaf(p0, p0 + 0.04, 0.0, ph, e0, e1)
+            leaf(p1 - 0.04, p1, 0.0, ph, e0, e1)
+            leaf(p0, p1, ph - 0.04, ph, e0, e1)
+            leaf(p1 - 0.14, p1 - 0.06, 1.0, 1.03, e1, e1 + 0.04)   # manilla
 
     def opening_groups(self, fk, at) -> list:
         t0, t1 = self.g.panel_t(fk)
@@ -1982,6 +2045,12 @@ def closure_rows(params) -> list[tuple]:
             grp[key] = grp.get(key, 0) + 1
         for (t, w, h), n in sorted(grp.items()):
             rows.append((tr("r_hueco_" + t, w=_num(w, 2), h=_num(h, 2)), n, n * w * h, None))
+        if p["basc_paso"]:
+            npaso = sum(n for (t, w, _h), n in grp.items()
+                        if t == "basculante" and w - 2 * MARCO_PUERTA - 0.006 >= PASO_ANCHO + 0.6)
+            if npaso:
+                rows.append((tr("r_paso", w=_num(PASO_ANCHO, 2), h=_num(PASO_ALTO, 2)), npaso,
+                             npaso * PASO_ANCHO * PASO_ALTO, None))
     rs = g.roof_summary()
     if rs:
         g.roof_check()
@@ -2123,7 +2192,7 @@ def editar(viewport) -> None:
         return
     nave = naves[0]
     p = NaveDialog.ask(viewport, normalize(nave_data(nave).get("params")),
-                       lambda: tr("t_edit", name=nave.name))
+                       lambda: tr("t_edit", name=nave.name), nave=nave)
     if p is None:
         return
 
@@ -2157,24 +2226,442 @@ def _warn(viewport, text) -> None:
     QMessageBox.warning(viewport.window(), title(), text)
 
 
+def _param_form(p0, on_change):
+    """Pestañas con todos los parámetros de la nave. Devuelve (widget, read);
+    on_change() se llama en cada cambio."""
+    from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout,
+                                   QGridLayout, QHBoxLayout, QHeaderView, QLabel, QPushButton,
+                                   QSpinBox, QTableWidget, QTabWidget, QWidget)
+    tabs = QTabWidget()
+    w: dict = {}
+
+    def page(key):
+        pg = QWidget()
+        form = QFormLayout(pg)
+        tabs.addTab(pg, tr(key))
+        return form
+
+    def note(form, key):
+        lb = QLabel(tr(key))
+        lb.setWordWrap(True)
+        form.addRow(lb)
+
+    def length(form, key, label, lo=0.0, hi=200.0, dec=3, step=0.05, suffix=" m"):
+        sb = QDoubleSpinBox()
+        sb.setRange(lo, hi)
+        sb.setDecimals(dec)
+        sb.setSingleStep(step)
+        sb.setSuffix(suffix)
+        sb.setValue(p0[key])
+        form.addRow(tr(label), sb)
+        sb.setObjectName(key)
+        w[key] = sb
+        return sb
+
+    def mm(form, key, label, hi=1000.0, dec=1):
+        sb = QDoubleSpinBox()
+        sb.setRange(0.0, hi)
+        sb.setDecimals(dec)
+        sb.setSuffix(" mm")
+        sb.setValue(p0[key] * 1000)
+        sb.setProperty("mm", True)
+        form.addRow(tr(label), sb)
+        sb.setObjectName(key)
+        w[key] = sb
+        return sb
+
+    def integer(form, key, label, lo, hi):
+        sb = QSpinBox()
+        sb.setRange(lo, hi)
+        sb.setValue(p0[key])
+        form.addRow(tr(label), sb)
+        sb.setObjectName(key)
+        w[key] = sb
+        return sb
+
+    def profile(form, key, label, series=("IPE", "HEA", "HEB")):
+        cb = QComboBox()
+        cb.addItems([n for n in PROFILE_NAMES if n.split()[0] in series])
+        cb.setCurrentText(p0[key])
+        form.addRow(tr(label), cb)
+        w[key] = cb
+        return cb
+
+    def coded(form, key, label, codes, prefix):
+        cb = QComboBox()
+        for c in codes:
+            cb.addItem(tr(prefix + c), c)
+        cb.setCurrentIndex(codes.index(p0[key]))
+        cb.setProperty("coded", True)
+        form.addRow(tr(label), cb)
+        w[key] = cb
+        return cb
+
+    def check(form, key, label):
+        cb = QCheckBox(tr(label))
+        cb.setChecked(p0[key])
+        form.addRow(cb)
+        w[key] = cb
+        return cb
+
+    def enable_with(ctrl, widgets, extra=None):
+        def sync(*_a):
+            on = ctrl.isChecked() if extra is None else extra()
+            for x in widgets:
+                x.setEnabled(on)
+        ctrl.toggled.connect(sync)
+        sync()
+        return sync
+
+    f = page("tab_geo")
+    length(f, "luz", "f_luz", 2.0, 100.0)
+    length(f, "alero", "f_alero", 1.0, 50.0)
+    length(f, "alero_der", "f_alero_der", 1.0, 50.0)
+    note(f, "f_alero_note")
+    length(f, "pendiente", "f_pend", 0.0, 99.0, 2, 1.0, " %")
+    integer(f, "n_porticos", "f_n", 1, 200)
+    length(f, "separacion", "f_sep", 0.5, 30.0)
+
+    f = page("tab_frame")
+    profile(f, "pilar", "f_pilar")
+    profile(f, "dintel", "f_dintel")
+    length(f, "pilar_sobre", "f_sobre", 0.0, 1.0, 3, 0.01)
+    dext_on = check(f, "dintel_ext_on", "f_dext_on")
+    dext = profile(f, "dintel_ext", "f_dext")
+    enable_with(dext_on, [dext])
+    length(f, "cart_alero_l", "f_ca_l", 0.0, 10.0)
+    length(f, "cart_alero_h", "f_ca_h", 0.0, 3.0)
+    length(f, "cart_cumb_l", "f_ck_l", 0.0, 10.0)
+    length(f, "cart_cumb_h", "f_ck_h", 0.0, 3.0)
+    note(f, "f_cart_note")
+
+    f = page("tab_purlin")
+    tipo = coded(f, "correa_tipo", "f_ctipo", PURLIN_TYPES, "p_")
+    conf = [mm(f, "correa_h", "f_ch"), mm(f, "correa_b", "f_cb"),
+            mm(f, "correa_e", "f_ce", 20.0, 2), mm(f, "correa_c", "f_cc")]
+    ipe = profile(f, "correa_ipe", "f_cipe", ("IPE",))
+    length(f, "correa_sep", "f_csep", 0.3, 5.0)
+    length(f, "correa_d_alero", "f_cda", 0.0, 3.0)
+    length(f, "correa_d_cumbrera", "f_cdc", 0.0, 3.0)
+    length(f, "correa_vuelo", "f_cv", 0.0, 3.0)
+
+    def sync_tipo():
+        is_ipe = tipo.currentData() == "IPE"
+        for sb in conf:
+            sb.setEnabled(not is_ipe)
+        ipe.setEnabled(is_ipe)
+    tipo.currentIndexChanged.connect(lambda _i: sync_tipo())
+    sync_tipo()
+
+    f = page("tab_gutter")
+    cn = check(f, "canalon", "f_can")
+    enable_with(cn, [mm(f, "canalon_a", "f_cana"), mm(f, "canalon_h", "f_canh"),
+                     mm(f, "canalon_e", "f_cane", 20.0, 2)])
+
+    f = page("tab_crane")
+    pg = check(f, "grua", "f_grua")
+    enable_with(pg, [profile(f, "mensula", "f_mens"),
+                     length(f, "mensula_z", "f_mz", 0.5, 50.0),
+                     length(f, "mensula_vuelo", "f_mv", 0.05, 3.0),
+                     profile(f, "viga_carril", "f_vc")])
+
+    f = page("tab_brace")
+    acub = check(f, "arr_cub", "f_acub")
+    afach = check(f, "arr_fach", "f_afach")
+    common = [coded(f, "arr_vanos", "f_avanos", BRACED_BAYS, "v_"),
+              mm(f, "arr_d", "f_ad", 60.0, 0)]
+    arec = integer(f, "arr_recuadros", "f_arec", 1, 20)
+    afn = integer(f, "arr_fach_n", "f_afn", 1, 10)
+    note(f, "f_brace_note")
+    enable_with(acub, [arec])
+    enable_with(afach, [afn])
+    both = lambda: acub.isChecked() or afach.isChecked()  # noqa: E731
+    enable_with(acub, common, both)
+    enable_with(afach, common, both)
+
+    f = page("tab_fach")
+    pnl = check(f, "paneles", "f_paneles")
+    pnl_w = [mm(f, "panel_e", "f_panel_e", 600.0, 0)]
+    grid_w = QWidget()
+    grid = QGridLayout(grid_w)
+    grid.setContentsMargins(0, 4, 0, 4)
+    for c, key in enumerate(("g_fach", "g_on", "g_h", "g_ph")):
+        hd = QLabel(f"<b>{tr(key)}</b>")
+        grid.addWidget(hd, 0, c)
+    fach_rows = {}
+    for r, fk in enumerate(FACADES, 1):
+        cb = QCheckBox()
+        cb.setChecked(p0["fach_" + fk])
+        w["fach_" + fk] = cb
+        hs = QDoubleSpinBox()
+        hs.setRange(0.0, 50.0)
+        hs.setDecimals(3)
+        hs.setSingleStep(0.1)
+        hs.setSuffix(" m")
+        hs.setValue(p0["fach_h_" + fk])
+        w["fach_h_" + fk] = hs
+        ps = QDoubleSpinBox()
+        ps.setRange(0.0, 10.0)
+        ps.setDecimals(2)
+        ps.setSingleStep(0.1)
+        ps.setSuffix(" m")
+        ps.setValue(p0["panel_h_" + fk])
+        w["panel_h_" + fk] = ps
+        lab = tr("fk_" + fk)
+        grid.addWidget(QLabel(lab[:1].upper() + lab[1:]), r, 0)
+        grid.addWidget(cb, r, 1)
+        grid.addWidget(hs, r, 2)
+        grid.addWidget(ps, r, 3)
+        fach_rows[fk] = (cb, hs, ps)
+    f.addRow(grid_w)
+    pin_w = [profile(f, "fach_esquina", "f_esquina", U_SERIES),
+             profile(f, "fach_intermedio", "f_intermedio", POST_SERIES),
+             length(f, "fach_sep", "f_fsep", 0.5, 30.0),
+             length(f, "fach_holgura", "f_fholg", 0.0, 1.0, 3, 0.01)]
+    note(f, "f_fach_note")
+
+    def sync_fach(*_a):
+        for fk, (cb, hs, ps) in fach_rows.items():
+            hs.setEnabled(cb.isChecked())
+            ps.setEnabled(cb.isChecked() and pnl.isChecked())
+        pin_on = any(fach_rows[fk][0].isChecked() for fk in PINONES)
+        for x in pin_w:
+            x.setEnabled(pin_on)
+        for x in pnl_w:
+            x.setEnabled(pnl.isChecked())
+    for cb, _h, _p in fach_rows.values():
+        cb.toggled.connect(sync_fach)
+    pnl.toggled.connect(sync_fach)
+    sync_fach()
+
+    f = page("tab_huecos")
+    htbl = QTableWidget(0, 6)
+    htbl.setHorizontalHeaderLabels(list(tr("hh")))
+    htbl.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+    htbl.setMinimumHeight(220)
+    w["huecos"] = htbl
+    changed = lambda *_a: on_change()  # noqa: E731
+
+    def spin(val, lo=0.0, hi=200.0):
+        sb = QDoubleSpinBox()
+        sb.setRange(lo, hi)
+        sb.setDecimals(2)
+        sb.setSingleStep(0.1)
+        sb.setSuffix(" m")
+        sb.setValue(val)
+        sb.valueChanged.connect(changed)
+        return sb
+
+    def add_row(h):
+        r = htbl.rowCount()
+        htbl.insertRow(r)
+        cf = QComboBox()
+        for fk in FACADES:
+            lab = tr("fk_" + fk)
+            cf.addItem(lab[:1].upper() + lab[1:], fk)
+        cf.setCurrentIndex(FACADES.index(h["fachada"]))
+        ct = QComboBox()
+        for t in HUECO_TYPES:
+            ct.addItem(tr("ht_" + t), t)
+        ct.setCurrentIndex(HUECO_TYPES.index(h["tipo"]))
+        alf = spin(h["alfeizar"], 0.0, 50.0)
+        alf.setEnabled(h["tipo"] == "ventana")
+        ct.currentIndexChanged.connect(lambda _i, ct=ct, alf=alf:
+                                       alf.setEnabled(ct.currentData() == "ventana"))
+        for cb in (cf, ct):
+            cb.currentIndexChanged.connect(changed)
+        cells = [cf, ct, spin(h["d"]), spin(h["ancho"], 0.1, 50.0),
+                 spin(h["alto"], 0.1, 50.0), alf]
+        for c, wd in enumerate(cells):
+            htbl.setCellWidget(r, c, wd)
+
+    for h in p0["huecos"]:
+        add_row(h)
+    f.addRow(htbl)
+    hb = QWidget()
+    hl = QHBoxLayout(hb)
+    hl.setContentsMargins(0, 0, 0, 0)
+    b_add, b_del = QPushButton(tr("b_add")), QPushButton(tr("b_del"))
+    hl.addWidget(b_add)
+    hl.addWidget(b_del)
+    hl.addStretch(1)
+    f.addRow(hb)
+
+    def new_row():
+        add_row({"fachada": "frontal", "tipo": "basculante", "d": 1.0, "ancho": 3.0,
+                 "alto": 3.5, "alfeizar": 1.0})
+        on_change()
+
+    def del_row():
+        r = htbl.currentRow()
+        if r < 0:
+            r = htbl.rowCount() - 1
+        if r >= 0:
+            htbl.removeRow(r)
+            on_change()
+    b_add.clicked.connect(new_row)
+    b_del.clicked.connect(del_row)
+    integer(f, "basc_apertura", "f_basc_ap", 0, 100).setSuffix(" %")
+    check(f, "basc_paso", "f_basc_paso")
+    note(f, "f_huecos_note")
+
+    f = page("tab_cub")
+    cub = check(f, "cub_on", "f_cub")
+    enable_with(cub, [mm(f, "cub_e", "f_cub_e", 300.0, 0),
+                      length(f, "cub_ancho", "f_cub_ancho", 0.2, 3.0, 3, 0.05),
+                      length(f, "cub_entrega", "f_cub_entrega", 0.0, 1.0, 3, 0.01),
+                      length(f, "cub_vuelo", "f_cub_vuelo", 0.0, 2.0, 3, 0.01)])
+    note(f, "f_cub_note")
+
+
+    def read() -> dict:
+        out = {}
+        for k, wd in w.items():
+            if isinstance(wd, QCheckBox):
+                out[k] = wd.isChecked()
+            elif isinstance(wd, QSpinBox):
+                out[k] = wd.value()
+            elif isinstance(wd, QDoubleSpinBox):
+                out[k] = wd.value() / 1000 if wd.property("mm") else wd.value()
+            elif isinstance(wd, QTableWidget):
+                rows = []
+                for r in range(wd.rowCount()):
+                    c = [wd.cellWidget(r, j) for j in range(6)]
+                    rows.append({"fachada": c[0].currentData(), "tipo": c[1].currentData(),
+                                 "d": c[2].value(), "ancho": c[3].value(),
+                                 "alto": c[4].value(), "alfeizar": c[5].value()})
+                out[k] = rows
+            elif wd.property("coded"):
+                out[k] = wd.currentData()
+            else:
+                out[k] = wd.currentText()
+        return normalize(out)
+
+    for wd in w.values():
+        for sig in ("valueChanged", "currentIndexChanged", "toggled"):
+            if hasattr(wd, sig):
+                getattr(wd, sig).connect(lambda *_a: on_change())
+                break
+    return tabs, read
+
+
+def _refresh_view(viewport) -> None:
+    """Refresca cachés y vista tras modificar la escena."""
+    for name in ("reset_document_caches", "notify_scene_changed"):
+        fn = getattr(viewport, name, None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                log.debug("%s falló", name, exc_info=True)
+    viewport.update()
+
+
+def _info_html(p) -> str:
+    """Resumen y avisos de unos parámetros, en HTML."""
+    try:
+        g = Geo(p)
+        msgs = g.crane_check()
+        text = summary(p)
+        if msgs:
+            text += "<br><span style='color:#c0392b'>⚠ " + "<br>⚠ ".join(msgs) + "</span>"
+        for m in g.notes():
+            text += f"<br><span style='color:#7f8c8d'>ℹ {m}</span>"
+        return text
+    except NaveError as exc:
+        return f"<span style='color:#c0392b'>⚠ {exc}</span>"
+
+
+def _validate(p) -> list[str]:
+    """Comprueba unos parámetros (lanza NaveError) y devuelve los avisos."""
+    g = Geo(p)
+    g.purlin_section()
+    g.facade_check()
+    g.roof_check()
+    return g.crane_check()
+
+
+class _Preview:
+    """Vista previa fuera del historial: muestra la nave con los parámetros
+    del cuadro sustituyendo temporalmente a la existente (o añadiendo una
+    nueva). restore() deja el documento exactamente como estaba."""
+
+    def __init__(self, viewport, nave=None) -> None:
+        self.vp = viewport
+        self.sc = viewport.scene
+        self.orig = nave
+        self.cur = None
+        self.idx = self.sc.groups.index(nave) if nave is not None and nave in self.sc.groups \
+            else None
+        self.mats = set(self.sc.materials)
+        self.layers = list(self.sc.layers)
+        self.sel = set(self.sc.selection)
+
+    def _take_out(self) -> None:
+        groups = self.sc.groups
+        if self.cur is not None and self.cur in groups:
+            groups.remove(self.cur)
+        if self.orig is not None and self.orig in groups:
+            groups.remove(self.orig)
+        self.sc.selection.clear()
+
+    def show(self, p) -> bool:
+        try:
+            children = build_nave(self.sc, p)
+        except Exception:  # noqa: BLE001 — la vista previa nunca interrumpe la edición
+            log.debug("vista previa no generada", exc_info=True)
+            return False
+        name = self.orig.name if self.orig is not None else _next_name(self.sc)
+        c = _container(name, children, self.orig.layer if self.orig is not None else None)
+        if self.orig is not None:
+            c.xform = QMatrix4x4(self.orig.xform)
+        self._take_out()
+        if self.idx is None:
+            self.sc.groups.append(c)
+        else:
+            self.sc.groups.insert(self.idx, c)
+        self.cur = c
+        _refresh_view(self.vp)
+        return True
+
+    def restore(self) -> None:
+        if self.cur is None:
+            return
+        self._take_out()
+        self.cur = None
+        if self.orig is not None:
+            self.sc.groups.insert(self.idx, self.orig)
+        for k in list(self.sc.materials):
+            if k not in self.mats:
+                del self.sc.materials[k]
+        try:
+            self.sc.layers[:] = self.layers
+        except TypeError:
+            pass
+        self.sc.selection.update(self.sel)
+        _refresh_view(self.vp)
+
+
 class NaveDialog:
-    """Cuadro de parámetros, por pestañas, con avisos en vivo. Al cambiar de
-    idioma se vuelve a abrir conservando los valores introducidos."""
+    """Cuadro de parámetros, por pestañas, con avisos en vivo y vista previa
+    en tiempo real en la ventana de dibujo. Al cambiar de idioma se vuelve a
+    abrir conservando los valores introducidos."""
+
+    live = True                       # preferencia de vista previa (sesión)
 
     @classmethod
-    def ask(cls, viewport, params, title_fn):
+    def ask(cls, viewport, params, title_fn, nave=None):
         p = normalize(params)
         while True:
-            status, p = cls._ask_once(viewport, p, title_fn)
+            status, p = cls._ask_once(viewport, p, title_fn, nave)
             if status != "relang":
                 return p if status == "ok" else None
 
     @classmethod
-    def _ask_once(cls, viewport, p0, title_fn):
+    def _ask_once(cls, viewport, p0, title_fn, nave=None):
+        from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                                       QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout,
-                                       QHeaderView, QLabel, QMessageBox, QPushButton, QSpinBox,
-                                       QTableWidget, QTabWidget, QVBoxLayout, QWidget)
+                                       QFormLayout, QLabel, QMessageBox, QVBoxLayout)
         dlg = QDialog(viewport.window())
         dlg.setWindowTitle(f"{title()} — {title_fn()}")
         dlg.setMinimumWidth(880)
@@ -2186,340 +2673,44 @@ class NaveDialog:
         lang_cb.setCurrentIndex([c for c, _ in LANGS].index(lang()))
         top.addRow(tr("lang"), lang_cb)
         lay.addLayout(top)
-        tabs = QTabWidget()
+        tabs, read = _param_form(p0, lambda: changed())
         lay.addWidget(tabs)
-        w: dict = {}
-
-        def page(key):
-            pg = QWidget()
-            form = QFormLayout(pg)
-            tabs.addTab(pg, tr(key))
-            return form
-
-        def note(form, key):
-            lb = QLabel(tr(key))
-            lb.setWordWrap(True)
-            form.addRow(lb)
-
-        def length(form, key, label, lo=0.0, hi=200.0, dec=3, step=0.05, suffix=" m"):
-            sb = QDoubleSpinBox()
-            sb.setRange(lo, hi)
-            sb.setDecimals(dec)
-            sb.setSingleStep(step)
-            sb.setSuffix(suffix)
-            sb.setValue(p0[key])
-            form.addRow(tr(label), sb)
-            w[key] = sb
-            return sb
-
-        def mm(form, key, label, hi=1000.0, dec=1):
-            sb = QDoubleSpinBox()
-            sb.setRange(0.0, hi)
-            sb.setDecimals(dec)
-            sb.setSuffix(" mm")
-            sb.setValue(p0[key] * 1000)
-            sb.setProperty("mm", True)
-            form.addRow(tr(label), sb)
-            w[key] = sb
-            return sb
-
-        def integer(form, key, label, lo, hi):
-            sb = QSpinBox()
-            sb.setRange(lo, hi)
-            sb.setValue(p0[key])
-            form.addRow(tr(label), sb)
-            w[key] = sb
-            return sb
-
-        def profile(form, key, label, series=("IPE", "HEA", "HEB")):
-            cb = QComboBox()
-            cb.addItems([n for n in PROFILE_NAMES if n.split()[0] in series])
-            cb.setCurrentText(p0[key])
-            form.addRow(tr(label), cb)
-            w[key] = cb
-            return cb
-
-        def coded(form, key, label, codes, prefix):
-            cb = QComboBox()
-            for c in codes:
-                cb.addItem(tr(prefix + c), c)
-            cb.setCurrentIndex(codes.index(p0[key]))
-            cb.setProperty("coded", True)
-            form.addRow(tr(label), cb)
-            w[key] = cb
-            return cb
-
-        def check(form, key, label):
-            cb = QCheckBox(tr(label))
-            cb.setChecked(p0[key])
-            form.addRow(cb)
-            w[key] = cb
-            return cb
-
-        def enable_with(ctrl, widgets, extra=None):
-            def sync(*_a):
-                on = ctrl.isChecked() if extra is None else extra()
-                for x in widgets:
-                    x.setEnabled(on)
-            ctrl.toggled.connect(sync)
-            sync()
-            return sync
-
-        f = page("tab_geo")
-        length(f, "luz", "f_luz", 2.0, 100.0)
-        length(f, "alero", "f_alero", 1.0, 50.0)
-        length(f, "alero_der", "f_alero_der", 1.0, 50.0)
-        note(f, "f_alero_note")
-        length(f, "pendiente", "f_pend", 0.0, 99.0, 2, 1.0, " %")
-        integer(f, "n_porticos", "f_n", 1, 200)
-        length(f, "separacion", "f_sep", 0.5, 30.0)
-
-        f = page("tab_frame")
-        profile(f, "pilar", "f_pilar")
-        profile(f, "dintel", "f_dintel")
-        length(f, "pilar_sobre", "f_sobre", 0.0, 1.0, 3, 0.01)
-        dext_on = check(f, "dintel_ext_on", "f_dext_on")
-        dext = profile(f, "dintel_ext", "f_dext")
-        enable_with(dext_on, [dext])
-        length(f, "cart_alero_l", "f_ca_l", 0.0, 10.0)
-        length(f, "cart_alero_h", "f_ca_h", 0.0, 3.0)
-        length(f, "cart_cumb_l", "f_ck_l", 0.0, 10.0)
-        length(f, "cart_cumb_h", "f_ck_h", 0.0, 3.0)
-        note(f, "f_cart_note")
-
-        f = page("tab_purlin")
-        tipo = coded(f, "correa_tipo", "f_ctipo", PURLIN_TYPES, "p_")
-        conf = [mm(f, "correa_h", "f_ch"), mm(f, "correa_b", "f_cb"),
-                mm(f, "correa_e", "f_ce", 20.0, 2), mm(f, "correa_c", "f_cc")]
-        ipe = profile(f, "correa_ipe", "f_cipe", ("IPE",))
-        length(f, "correa_sep", "f_csep", 0.3, 5.0)
-        length(f, "correa_d_alero", "f_cda", 0.0, 3.0)
-        length(f, "correa_d_cumbrera", "f_cdc", 0.0, 3.0)
-        length(f, "correa_vuelo", "f_cv", 0.0, 3.0)
-
-        def sync_tipo():
-            is_ipe = tipo.currentData() == "IPE"
-            for sb in conf:
-                sb.setEnabled(not is_ipe)
-            ipe.setEnabled(is_ipe)
-        tipo.currentIndexChanged.connect(lambda _i: sync_tipo())
-        sync_tipo()
-
-        f = page("tab_gutter")
-        cn = check(f, "canalon", "f_can")
-        enable_with(cn, [mm(f, "canalon_a", "f_cana"), mm(f, "canalon_h", "f_canh"),
-                         mm(f, "canalon_e", "f_cane", 20.0, 2)])
-
-        f = page("tab_crane")
-        pg = check(f, "grua", "f_grua")
-        enable_with(pg, [profile(f, "mensula", "f_mens"),
-                         length(f, "mensula_z", "f_mz", 0.5, 50.0),
-                         length(f, "mensula_vuelo", "f_mv", 0.05, 3.0),
-                         profile(f, "viga_carril", "f_vc")])
-
-        f = page("tab_brace")
-        acub = check(f, "arr_cub", "f_acub")
-        afach = check(f, "arr_fach", "f_afach")
-        common = [coded(f, "arr_vanos", "f_avanos", BRACED_BAYS, "v_"),
-                  mm(f, "arr_d", "f_ad", 60.0, 0)]
-        arec = integer(f, "arr_recuadros", "f_arec", 1, 20)
-        afn = integer(f, "arr_fach_n", "f_afn", 1, 10)
-        note(f, "f_brace_note")
-        enable_with(acub, [arec])
-        enable_with(afach, [afn])
-        both = lambda: acub.isChecked() or afach.isChecked()  # noqa: E731
-        enable_with(acub, common, both)
-        enable_with(afach, common, both)
-
-        f = page("tab_fach")
-        pnl = check(f, "paneles", "f_paneles")
-        pnl_w = [mm(f, "panel_e", "f_panel_e", 600.0, 0)]
-        grid_w = QWidget()
-        grid = QGridLayout(grid_w)
-        grid.setContentsMargins(0, 4, 0, 4)
-        for c, key in enumerate(("g_fach", "g_on", "g_h", "g_ph")):
-            hd = QLabel(f"<b>{tr(key)}</b>")
-            grid.addWidget(hd, 0, c)
-        fach_rows = {}
-        for r, fk in enumerate(FACADES, 1):
-            cb = QCheckBox()
-            cb.setChecked(p0["fach_" + fk])
-            w["fach_" + fk] = cb
-            hs = QDoubleSpinBox()
-            hs.setRange(0.0, 50.0)
-            hs.setDecimals(3)
-            hs.setSingleStep(0.1)
-            hs.setSuffix(" m")
-            hs.setValue(p0["fach_h_" + fk])
-            w["fach_h_" + fk] = hs
-            ps = QDoubleSpinBox()
-            ps.setRange(0.0, 10.0)
-            ps.setDecimals(2)
-            ps.setSingleStep(0.1)
-            ps.setSuffix(" m")
-            ps.setValue(p0["panel_h_" + fk])
-            w["panel_h_" + fk] = ps
-            lab = tr("fk_" + fk)
-            grid.addWidget(QLabel(lab[:1].upper() + lab[1:]), r, 0)
-            grid.addWidget(cb, r, 1)
-            grid.addWidget(hs, r, 2)
-            grid.addWidget(ps, r, 3)
-            fach_rows[fk] = (cb, hs, ps)
-        f.addRow(grid_w)
-        pin_w = [profile(f, "fach_esquina", "f_esquina", U_SERIES),
-                 profile(f, "fach_intermedio", "f_intermedio", POST_SERIES),
-                 length(f, "fach_sep", "f_fsep", 0.5, 30.0),
-                 length(f, "fach_holgura", "f_fholg", 0.0, 1.0, 3, 0.01)]
-        note(f, "f_fach_note")
-
-        def sync_fach(*_a):
-            for fk, (cb, hs, ps) in fach_rows.items():
-                hs.setEnabled(cb.isChecked())
-                ps.setEnabled(cb.isChecked() and pnl.isChecked())
-            pin_on = any(fach_rows[fk][0].isChecked() for fk in PINONES)
-            for x in pin_w:
-                x.setEnabled(pin_on)
-            for x in pnl_w:
-                x.setEnabled(pnl.isChecked())
-        for cb, _h, _p in fach_rows.values():
-            cb.toggled.connect(sync_fach)
-        pnl.toggled.connect(sync_fach)
-        sync_fach()
-
-        f = page("tab_huecos")
-        htbl = QTableWidget(0, 6)
-        htbl.setHorizontalHeaderLabels(list(tr("hh")))
-        htbl.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        htbl.setMinimumHeight(220)
-        w["huecos"] = htbl
-        changed = lambda *_a: refresh()  # noqa: E731
-
-        def spin(val, lo=0.0, hi=200.0):
-            sb = QDoubleSpinBox()
-            sb.setRange(lo, hi)
-            sb.setDecimals(2)
-            sb.setSingleStep(0.1)
-            sb.setSuffix(" m")
-            sb.setValue(val)
-            sb.valueChanged.connect(changed)
-            return sb
-
-        def add_row(h):
-            r = htbl.rowCount()
-            htbl.insertRow(r)
-            cf = QComboBox()
-            for fk in FACADES:
-                lab = tr("fk_" + fk)
-                cf.addItem(lab[:1].upper() + lab[1:], fk)
-            cf.setCurrentIndex(FACADES.index(h["fachada"]))
-            ct = QComboBox()
-            for t in HUECO_TYPES:
-                ct.addItem(tr("ht_" + t), t)
-            ct.setCurrentIndex(HUECO_TYPES.index(h["tipo"]))
-            alf = spin(h["alfeizar"], 0.0, 50.0)
-            alf.setEnabled(h["tipo"] == "ventana")
-            ct.currentIndexChanged.connect(lambda _i, ct=ct, alf=alf:
-                                           alf.setEnabled(ct.currentData() == "ventana"))
-            for cb in (cf, ct):
-                cb.currentIndexChanged.connect(changed)
-            cells = [cf, ct, spin(h["d"]), spin(h["ancho"], 0.1, 50.0),
-                     spin(h["alto"], 0.1, 50.0), alf]
-            for c, wd in enumerate(cells):
-                htbl.setCellWidget(r, c, wd)
-
-        for h in p0["huecos"]:
-            add_row(h)
-        f.addRow(htbl)
-        hb = QWidget()
-        hl = QHBoxLayout(hb)
-        hl.setContentsMargins(0, 0, 0, 0)
-        b_add, b_del = QPushButton(tr("b_add")), QPushButton(tr("b_del"))
-        hl.addWidget(b_add)
-        hl.addWidget(b_del)
-        hl.addStretch(1)
-        f.addRow(hb)
-
-        def new_row():
-            add_row({"fachada": "frontal", "tipo": "basculante", "d": 1.0, "ancho": 3.0,
-                     "alto": 3.5, "alfeizar": 1.0})
-            refresh()
-
-        def del_row():
-            r = htbl.currentRow()
-            if r < 0:
-                r = htbl.rowCount() - 1
-            if r >= 0:
-                htbl.removeRow(r)
-                refresh()
-        b_add.clicked.connect(new_row)
-        b_del.clicked.connect(del_row)
-        note(f, "f_huecos_note")
-
-        f = page("tab_cub")
-        cub = check(f, "cub_on", "f_cub")
-        enable_with(cub, [mm(f, "cub_e", "f_cub_e", 300.0, 0),
-                          length(f, "cub_ancho", "f_cub_ancho", 0.2, 3.0, 3, 0.05),
-                          length(f, "cub_entrega", "f_cub_entrega", 0.0, 1.0, 3, 0.01),
-                          length(f, "cub_vuelo", "f_cub_vuelo", 0.0, 2.0, 3, 0.01)])
-        note(f, "f_cub_note")
-
+        live = QCheckBox(tr("f_live"))
+        live.setChecked(cls.live)
+        lay.addWidget(live)
         info = QLabel()
         info.setWordWrap(True)
         lay.addWidget(info)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         lay.addWidget(buttons)
+        preview = _Preview(viewport, nave)
+        timer = QTimer(dlg)
+        timer.setSingleShot(True)
+        timer.setInterval(300)
+        timer.timeout.connect(lambda: preview.show(read()) if live.isChecked() else None)
 
-        def read() -> dict:
-            out = {}
-            for k, wd in w.items():
-                if isinstance(wd, QCheckBox):
-                    out[k] = wd.isChecked()
-                elif isinstance(wd, QSpinBox):
-                    out[k] = wd.value()
-                elif isinstance(wd, QDoubleSpinBox):
-                    out[k] = wd.value() / 1000 if wd.property("mm") else wd.value()
-                elif isinstance(wd, QTableWidget):
-                    rows = []
-                    for r in range(wd.rowCount()):
-                        c = [wd.cellWidget(r, j) for j in range(6)]
-                        rows.append({"fachada": c[0].currentData(), "tipo": c[1].currentData(),
-                                     "d": c[2].value(), "ancho": c[3].value(),
-                                     "alto": c[4].value(), "alfeizar": c[5].value()})
-                    out[k] = rows
-                elif wd.property("coded"):
-                    out[k] = wd.currentData()
-                else:
-                    out[k] = wd.currentText()
-            return normalize(out)
+        def changed():
+            info.setText(_info_html(read()))
+            if live.isChecked():
+                timer.start()
 
-        def refresh(*_a):
-            try:
-                p = read()
-                g = Geo(p)
-                msgs = g.crane_check()
-                text = summary(p)
-                if msgs:
-                    text += "<br><span style='color:#c0392b'>⚠ " + "<br>⚠ ".join(msgs) + "</span>"
-                for m in g.notes():
-                    text += f"<br><span style='color:#7f8c8d'>ℹ {m}</span>"
-                info.setText(text)
-            except NaveError as exc:
-                info.setText(f"<span style='color:#c0392b'>⚠ {exc}</span>")
-
-        for wd in w.values():
-            for sig in ("valueChanged", "currentIndexChanged", "toggled"):
-                if hasattr(wd, sig):
-                    getattr(wd, sig).connect(refresh)
-                    break
-        refresh()
+        def toggle_live(on):
+            cls.live = on
+            if on:
+                timer.start()
+            else:
+                timer.stop()
+                preview.restore()
+        live.toggled.connect(toggle_live)
+        info.setText(_info_html(p0))
+        if live.isChecked():
+            timer.start()
         state = {"status": "cancel", "params": p0}
 
         def accept():
             try:
                 p = read()
-                g = Geo(p)
-                g.purlin_section()
-                msgs = g.crane_check()
+                msgs = _validate(p)
             except NaveError as exc:
                 QMessageBox.warning(dlg, title(), str(exc))
                 return
@@ -2541,8 +2732,154 @@ class NaveDialog:
         lang_cb.currentIndexChanged.connect(relang)
         buttons.accepted.connect(accept)
         buttons.rejected.connect(dlg.reject)
-        dlg.exec()
+        try:
+            dlg.exec()
+        finally:
+            timer.stop()
+            preview.restore()         # el cambio definitivo pasa por el historial
         return state["status"], state["params"]
+
+
+class NavePanel:
+    """Panel lateral acoplable con los parámetros de la nave seleccionada.
+    Los cambios se aplican en tiempo real: cada pausa en la edición regenera la
+    nave en un paso de deshacer."""
+
+    _inst = None
+
+    @classmethod
+    def toggle(cls, viewport) -> None:
+        inst = cls._inst
+        if inst is not None:
+            try:
+                vis = not inst.dock.isVisible()
+                inst.dock.setVisible(vis)
+                if vis:
+                    inst.dock.raise_()
+                    inst.sync(force=True)
+                return
+            except RuntimeError:          # el panel se destruyó con la ventana
+                cls._inst = None
+        cls._inst = NavePanel(viewport)
+
+    def __init__(self, viewport) -> None:
+        from PySide6.QtCore import Qt, QTimer
+        from PySide6.QtWidgets import QDockWidget, QScrollArea, QVBoxLayout, QWidget
+        self.vp = viewport
+        win = viewport.window()
+        self.dock = QDockWidget(title(), win)
+        self.dock.setObjectName("portico_nave_panel")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        self.body = QWidget()
+        self.lay = QVBoxLayout(self.body)
+        scroll.setWidget(self.body)
+        self.dock.setWidget(scroll)
+        self.nave = None
+        self.read = None
+        self.info = None
+        self.applying = False
+        self.timer = QTimer(self.dock)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(500)
+        self.timer.timeout.connect(self.apply)
+        self.poll = QTimer(self.dock)
+        self.poll.setInterval(600)
+        self.poll.timeout.connect(self.sync)
+        self.poll.start()
+        if hasattr(win, "addDockWidget"):
+            win.addDockWidget(Qt.RightDockWidgetArea, self.dock)
+        else:
+            self.dock.setFloating(True)
+        self.dock.resize(460, 720)
+        self.dock.show()
+        self.sync(force=True)
+
+    def _clear(self) -> None:
+        while self.lay.count():
+            it = self.lay.takeAt(0)
+            wd = it.widget()
+            if wd is not None:
+                wd.deleteLater()
+
+    def sync(self, force=False) -> None:
+        """Enlaza el panel con la nave seleccionada."""
+        if self.applying or (not force and not self.dock.isVisible()):
+            return
+        naves = _selected_naves(self.vp.scene)
+        nave = naves[0] if naves else None
+        if nave is self.nave and not force:
+            return
+        from PySide6.QtWidgets import QComboBox, QLabel
+        self.timer.stop()
+        self._clear()
+        self.nave, self.read = nave, None
+        if nave is None:
+            lb = QLabel(tr("w_select"))
+            lb.setWordWrap(True)
+            self.lay.addWidget(lb)
+            self.lay.addStretch(1)
+            return
+        head = QLabel(f"<b>{nave.name}</b> — {tr('f_panel_live')}")
+        head.setWordWrap(True)
+        self.lay.addWidget(head)
+        lang_cb = QComboBox()
+        for code, name in LANGS:
+            lang_cb.addItem(name, code)
+        lang_cb.setCurrentIndex([c for c, _ in LANGS].index(lang()))
+        lang_cb.currentIndexChanged.connect(
+            lambda _i: (set_lang(lang_cb.currentData()), self.sync(force=True)))
+        self.lay.addWidget(lang_cb)
+        p0 = normalize(nave_data(nave).get("params"))
+        tabs, self.read = _param_form(p0, self.changed)
+        self.lay.addWidget(tabs)
+        self.info = QLabel(_info_html(p0))
+        self.info.setWordWrap(True)
+        self.lay.addWidget(self.info)
+        self.lay.addStretch(1)
+
+    def changed(self) -> None:
+        if self.read is None:
+            return
+        self.info.setText(_info_html(self.read()))
+        self.timer.start()
+
+    def apply(self) -> None:
+        nave, read = self.nave, self.read
+        sc = self.vp.scene
+        if nave is None or read is None or nave not in sc.groups:
+            return
+        p = read()
+        try:
+            _validate(p)
+        except NaveError as exc:
+            self.info.setText(f"<span style='color:#c0392b'>⚠ {exc}</span>")
+            return
+        holder = {}
+
+        def mutate(scene):
+            _remember(scene, p)
+            c = rebuild_nave(scene, nave, p)
+            scene.selection.clear()
+            scene.selection.add(c)
+            holder["c"] = c
+        self.applying = True
+        try:
+            hist = self.vp.history
+            hist.execute(SnapshotImport(mutate))
+            err = getattr(hist, "last_error", None)
+            if err:
+                self.info.setText(f"<span style='color:#c0392b'>⚠ "
+                                  f"{str(err).split(': ', 1)[-1]}</span>")
+                return
+            new = holder.get("c")
+            if new not in sc.groups:      # el historial pudo sustituir los objetos
+                new = next((gr for gr in sc.groups if getattr(gr, "uid", None) == nave.uid
+                            and nave_data(gr) is not None), None)
+            self.nave = new
+            _refresh_view(self.vp)
+        finally:
+            self.applying = False
 
 
 class MeasureDialog:
@@ -2623,6 +2960,7 @@ def _fill_menu(sub, viewport_of, create=True, existing=True, later=False) -> Non
         sub.addAction(tr("m_new"), run(nueva))
     if existing:
         sub.addAction(tr("m_edit"), run(editar))
+        sub.addAction(tr("m_panel"), run(NavePanel.toggle))
         sub.addAction(tr("m_meas"), run(medicion))
 
 
