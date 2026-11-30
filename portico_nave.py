@@ -80,7 +80,7 @@ from core.history import SnapshotImport
 
 log = logging.getLogger("ingetrazo.plugins.portico_nave")
 
-__version__ = "1.5"
+__version__ = "1.6"
 
 KEY = Path(__file__).stem            # = ExtensionApp.key
 STEEL = 7850.0                       # kg/m³
@@ -217,8 +217,18 @@ _S = {
     # Huecos y cubierta
     "tab_huecos": ("Huecos", "Openings"),
     "tab_cub": ("Cubierta", "Roof"),
-    "hh": (("Fachada", "Tipo", "Distancia", "Ancho", "Alto", "Alféizar"),
-           ("Wall", "Type", "Distance", "Width", "Height", "Sill")),
+    "hh": (("Fachada", "Tipo", "Modelo", "Distancia", "Ancho", "Alto", "Alféizar"),
+           ("Wall", "Type", "Model", "Distance", "Width", "Height", "Sill")),
+    "hm_no_desbordante": ("No desbordante (abre hacia dentro)", "Non-projecting (opens inwards)"),
+    "hm_desbordante": ("Desbordante (2/3 fuera, 1/3 dentro)", "Projecting (2/3 out, 1/3 in)"),
+    "hm_exterior": ("Colgada por el exterior", "Hung outside"),
+    "hm_una_hoja": ("Una hoja", "Single leaf"),
+    "hm_corredera": ("Corredera", "Sliding"),
+    "hm_practicable_1": ("Practicable 1 hoja", "Casement, 1 sash"),
+    "hm_practicable_2": ("Practicable 2 hojas", "Casement, 2 sashes"),
+    "hm_oscilobatiente": ("Oscilobatiente", "Tilt and turn"),
+    "hm_abatible_superior": ("Abatible (eje superior)", "Top-hung"),
+    "hm_fija": ("Fija", "Fixed"),
     "ht_basculante": ("Puerta basculante", "Up-and-over door"),
     "ht_corredera": ("Puerta corredera", "Sliding door"),
     "ht_peatonal": ("Puerta peatonal", "Pedestrian door"),
@@ -563,6 +573,14 @@ POST_SERIES = ("HEA", "HEB", "IPE")
 PANEL_GAP = 0.01      # holgura del panel al alma del perfil, m
 HUECO_TYPES = ["basculante", "corredera", "peatonal", "ventana"]
 HUECO_KEYS = ("d", "ancho", "alto", "alfeizar")
+# Modelos de cada tipo de hueco (el primero es el valor por defecto)
+HUECO_MODELOS = {
+    "basculante": ["no_desbordante", "desbordante"],
+    "corredera": ["exterior"],
+    "peatonal": ["una_hoja"],
+    "ventana": ["corredera", "practicable_1", "practicable_2", "oscilobatiente",
+                "abatible_superior", "fija"],
+}
 MARCO_PUERTA = 0.08   # ancho del cerco de puertas, m
 MARCO_VENTANA = 0.06  # ancho del marco de ventanas, m
 PEGASO_PASO = 0.12    # paso de los nervios de la chapa tipo Pegaso, m
@@ -605,17 +623,17 @@ DEFAULTS = {
     # izquierda en los piñones; desde el pórtico 1 en los laterales), ancho,
     # alto y alféizar (ventanas).
     "huecos": [
-        {"fachada": "frontal", "tipo": "basculante", "d": 6.0, "ancho": 4.0, "alto": 4.5,
-         "alfeizar": 0.0},
+        {"fachada": "frontal", "tipo": "basculante", "modelo": "no_desbordante", "d": 6.0,
+         "ancho": 4.0, "alto": 4.5, "alfeizar": 0.0},
         {"fachada": "posterior", "tipo": "corredera", "d": 6.0, "ancho": 4.0, "alto": 4.5,
          "alfeizar": 0.0},
-        {"fachada": "izq", "tipo": "ventana", "d": 6.5, "ancho": 2.0, "alto": 1.0,
+        {"fachada": "izq", "tipo": "ventana", "modelo": "corredera", "d": 6.5, "ancho": 2.0, "alto": 1.0,
          "alfeizar": 4.0},
-        {"fachada": "izq", "tipo": "ventana", "d": 11.5, "ancho": 2.0, "alto": 1.0,
+        {"fachada": "izq", "tipo": "ventana", "modelo": "corredera", "d": 11.5, "ancho": 2.0, "alto": 1.0,
          "alfeizar": 4.0},
-        {"fachada": "der", "tipo": "ventana", "d": 6.5, "ancho": 2.0, "alto": 1.0,
+        {"fachada": "der", "tipo": "ventana", "modelo": "corredera", "d": 6.5, "ancho": 2.0, "alto": 1.0,
          "alfeizar": 4.0},
-        {"fachada": "der", "tipo": "ventana", "d": 11.5, "ancho": 2.0, "alto": 1.0,
+        {"fachada": "der", "tipo": "ventana", "modelo": "corredera", "d": 11.5, "ancho": 2.0, "alto": 1.0,
          "alfeizar": 4.0},
     ],
     # Cubierta de panel sándwich sobre las correas
@@ -700,7 +718,9 @@ def _norm_huecos(value) -> list:
             continue
         if h["tipo"] != "ventana":
             vals["alfeizar"] = 0.0
-        out.append({"fachada": h["fachada"], "tipo": h["tipo"], **vals})
+        modelos = HUECO_MODELOS[h["tipo"]]
+        modelo = h.get("modelo") if h.get("modelo") in modelos else modelos[0]
+        out.append({"fachada": h["fachada"], "tipo": h["tipo"], "modelo": modelo, **vals})
     return out
 
 
@@ -1771,11 +1791,39 @@ class _Builder:
                           (0, 0, zb - za), attrs)
             if o["tipo"] == "ventana":
                 f = MARCO_VENTANA
+                vid = _paint(self.scene, "vid")
                 blk(0, f, t0, t1, z0, z1)
                 blk(w - f, w, t0, t1, z0, z1)
                 blk(f, w - f, t0, t1, z1 - f, z1)
                 blk(f, w - f, t0, t1, z0, z0 + f)
-                blk(f, w - f, tc - 0.004, tc + 0.004, z0 + f, z1 - f, _paint(self.scene, "vid"))
+                a0, a1, b0, b1 = f, w - f, z0 + f, z1 - f
+                pf = 0.05                                   # perfil de hoja
+
+                def sash(u0, u1, za, zb, tm, handle=None):
+                    blk(u0, u0 + pf, tm - 0.025, tm + 0.025, za, zb)
+                    blk(u1 - pf, u1, tm - 0.025, tm + 0.025, za, zb)
+                    blk(u0 + pf, u1 - pf, tm - 0.025, tm + 0.025, zb - pf, zb)
+                    blk(u0 + pf, u1 - pf, tm - 0.025, tm + 0.025, za, za + pf)
+                    blk(u0 + pf, u1 - pf, tm - 0.004, tm + 0.004, za + pf, zb - pf, vid)
+                    if handle is not None:                  # manilla (cara interior)
+                        hu, hz = handle
+                        blk(hu - 0.012, hu + 0.012, tm - 0.07, tm - 0.025, hz - 0.06, hz + 0.06)
+                mod = o.get("modelo", "corredera")
+                zm = (b0 + b1) / 2
+                if mod == "fija":
+                    blk(a0, a1, tc - 0.004, tc + 0.004, b0, b1, vid)
+                elif mod == "practicable_2":
+                    um = (a0 + a1) / 2
+                    sash(a0, um, b0, b1, tc, (um - 0.04, zm))
+                    sash(um, a1, b0, b1, tc)
+                elif mod == "corredera":
+                    um = (a0 + a1) / 2
+                    sash(a0, um + 0.03, b0, b1, tc - 0.025, (um - 0.03, zm))
+                    sash(um - 0.03, a1, b0, b1, tc + 0.025, (um + 0.07, zm))
+                elif mod == "abatible_superior":
+                    sash(a0, a1, b0, b1, tc, ((a0 + a1) / 2, b0 + 0.08))
+                else:                                       # practicable_1, oscilobatiente
+                    sash(a0, a1, b0, b1, tc, (a1 - 0.04, zm))
                 # vierteaguas exterior
                 blk(-0.03, w + 0.03, t1, t1 + 0.04, z0 - 0.02, z0)
             else:
@@ -1798,7 +1846,7 @@ class _Builder:
         key = ("hueco", o["tipo"], round(w, 5), round(z0, 5), round(z1, 5), round(t0, 5),
                round(t1, 5), o["u0"] - w - 0.2 >= 0 if o["tipo"] == "corredera" else None,
                (self.p["basc_apertura"], self.p["basc_paso"]) if o["tipo"] == "basculante"
-               else None)
+               else None, o.get("modelo"))
         return self.cached(key, make)
 
     def _pegaso_leaf(self, m, o, f, tc, attrs) -> None:
@@ -1812,12 +1860,21 @@ class _Builder:
         pct = max(0.0, min(100.0, self.p["basc_apertura"])) / 100 if basc else 0.0
         th = math.radians(90.0 * pct)
         sn, cs = math.sin(th), math.cos(th)
-        # el canto superior de la hoja corre por las guías bajo el dintel
-        zp = (z1 - f) - (h / 3) * cs - 0.03 * sn
+        if basc and o.get("modelo") == "desbordante":
+            # eje a un tercio de la altura desde arriba: abierta, la hoja queda
+            # horizontal bajo el dintel, dos tercios fuera y un tercio dentro
+            k = 2 * h / 3
+            ref_t, ref_z = tc, (z1 - f) - (h / 3) * cs - 0.03 * sn
+        else:
+            # no desbordante: el canto superior corre hacia dentro por guías
+            # horizontales y el inferior sube por las jambas; abierta del todo,
+            # la hoja entera queda dentro, horizontal bajo el dintel
+            k = 0.0
+            ref_t, ref_z = tc, (z1 - f) - h * cs - 0.03 * sn
 
         def to_tz(sv, nv):
             # sv a lo largo de la hoja (0 = canto inferior), nv normal (+ exterior)
-            return (tc + (sv - 2 * h / 3) * -sn + nv * cs, zp + (sv - 2 * h / 3) * cs + nv * sn)
+            return (ref_t + (sv - k) * -sn + nv * cs, ref_z + (sv - k) * cs + nv * sn)
 
         def leaf(u0, u1, s0, s1, n0, n1):
             if u1 - u0 < 1e-4 or s1 - s0 < 1e-4:
@@ -2047,12 +2104,15 @@ def closure_rows(params) -> list[tuple]:
         for o in g.openings():
             if not g.openings_on(o["fachada"]):
                 continue
-            key = (o["tipo"], round(o["ancho"], 3), round(o["alto"], 3))
+            key = (o["tipo"], o["modelo"], round(o["ancho"], 3), round(o["alto"], 3))
             grp[key] = grp.get(key, 0) + 1
-        for (t, w, h), n in sorted(grp.items()):
-            rows.append((tr("r_hueco_" + t, w=_num(w, 2), h=_num(h, 2)), n, n * w * h, None))
+        for (t, mo, w, h), n in sorted(grp.items()):
+            name = tr("r_hueco_" + t, w=_num(w, 2), h=_num(h, 2))
+            if len(HUECO_MODELOS[t]) > 1:
+                name += f" — {tr('hm_' + mo).lower()}"
+            rows.append((name, n, n * w * h, None))
         if p["basc_paso"]:
-            npaso = sum(n for (t, w, _h), n in grp.items()
+            npaso = sum(n for (t, _m, w, _h), n in grp.items()
                         if t == "basculante" and w - 2 * MARCO_PUERTA - 0.006 >= PASO_ANCHO + 0.6)
             if npaso:
                 rows.append((tr("r_paso", w=_num(PASO_ANCHO, 2), h=_num(PASO_ALTO, 2)), npaso,
@@ -2230,6 +2290,38 @@ def _warn(viewport, text) -> None:
     except Exception:  # noqa: BLE001
         pass
     QMessageBox.warning(viewport.window(), title(), text)
+
+
+_WHEEL_FILTER = None
+
+
+def _no_wheel(widget) -> None:
+    """Los valores solo cambian con las flechas o el teclado: la rueda del
+    ratón sobre un campo desplaza el panel en vez de modificar el valor. Al
+    escribir, el valor se aplica al pulsar Intro o al salir del campo."""
+    global _WHEEL_FILTER
+    from PySide6.QtCore import QEvent, QObject, Qt
+    from PySide6.QtWidgets import QAbstractScrollArea, QAbstractSpinBox, QApplication
+
+    if _WHEEL_FILTER is None:
+        class _Filter(QObject):
+            def eventFilter(self, obj, ev):          # noqa: N802 (API de Qt)
+                if ev.type() != QEvent.Wheel:
+                    return False
+                p = obj.parentWidget()
+                while p is not None and not isinstance(p, QAbstractScrollArea):
+                    p = p.parentWidget()
+                if p is not None:
+                    QApplication.sendEvent(p.verticalScrollBar(), ev)
+                return True
+        _WHEEL_FILTER = _Filter()
+    if widget.property("_no_wheel"):
+        return
+    widget.setProperty("_no_wheel", True)
+    widget.setFocusPolicy(Qt.StrongFocus)
+    widget.installEventFilter(_WHEEL_FILTER)
+    if isinstance(widget, QAbstractSpinBox):
+        widget.setKeyboardTracking(False)
 
 
 def _param_form(p0, on_change):
@@ -2441,7 +2533,7 @@ def _param_form(p0, on_change):
     sync_fach()
 
     f = page("tab_huecos")
-    htbl = QTableWidget(0, 6)
+    htbl = QTableWidget(0, 7)
     htbl.setHorizontalHeaderLabels(list(tr("hh")))
     htbl.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
     htbl.setMinimumHeight(220)
@@ -2470,15 +2562,31 @@ def _param_form(p0, on_change):
         for t in HUECO_TYPES:
             ct.addItem(tr("ht_" + t), t)
         ct.setCurrentIndex(HUECO_TYPES.index(h["tipo"]))
+        cm = QComboBox()
+
+        def fill_models(tipo, cm=cm, cur=None):
+            cm.blockSignals(True)
+            cm.clear()
+            for mo in HUECO_MODELOS[tipo]:
+                cm.addItem(tr("hm_" + mo), mo)
+            mods = HUECO_MODELOS[tipo]
+            cm.setCurrentIndex(mods.index(cur) if cur in mods else 0)
+            cm.setEnabled(len(mods) > 1)
+            cm.blockSignals(False)
+        fill_models(h["tipo"], cur=h.get("modelo"))
         alf = spin(h["alfeizar"], 0.0, 50.0)
         alf.setEnabled(h["tipo"] == "ventana")
-        ct.currentIndexChanged.connect(lambda _i, ct=ct, alf=alf:
-                                       alf.setEnabled(ct.currentData() == "ventana"))
-        for cb in (cf, ct):
+
+        def tipo_changed(_i, ct=ct, alf=alf, fill_models=fill_models):
+            alf.setEnabled(ct.currentData() == "ventana")
+            fill_models(ct.currentData())
+        ct.currentIndexChanged.connect(tipo_changed)
+        for cb in (cf, ct, cm):
             cb.currentIndexChanged.connect(changed)
-        cells = [cf, ct, spin(h["d"]), spin(h["ancho"], 0.1, 50.0),
+        cells = [cf, ct, cm, spin(h["d"]), spin(h["ancho"], 0.1, 50.0),
                  spin(h["alto"], 0.1, 50.0), alf]
         for c, wd in enumerate(cells):
+            _no_wheel(wd)
             htbl.setCellWidget(r, c, wd)
 
     for h in p0["huecos"]:
@@ -2494,8 +2602,8 @@ def _param_form(p0, on_change):
     f.addRow(hb)
 
     def new_row():
-        add_row({"fachada": "frontal", "tipo": "basculante", "d": 1.0, "ancho": 3.0,
-                 "alto": 3.5, "alfeizar": 1.0})
+        add_row({"fachada": "frontal", "tipo": "ventana", "modelo": "corredera", "d": 1.0,
+                 "ancho": 2.0, "alto": 1.0, "alfeizar": 1.5})
         on_change()
 
     def del_row():
@@ -2532,10 +2640,11 @@ def _param_form(p0, on_change):
             elif isinstance(wd, QTableWidget):
                 rows = []
                 for r in range(wd.rowCount()):
-                    c = [wd.cellWidget(r, j) for j in range(6)]
+                    c = [wd.cellWidget(r, j) for j in range(7)]
                     rows.append({"fachada": c[0].currentData(), "tipo": c[1].currentData(),
-                                 "d": c[2].value(), "ancho": c[3].value(),
-                                 "alto": c[4].value(), "alfeizar": c[5].value()})
+                                 "modelo": c[2].currentData(),
+                                 "d": c[3].value(), "ancho": c[4].value(),
+                                 "alto": c[5].value(), "alfeizar": c[6].value()})
                 out[k] = rows
             elif wd.property("coded"):
                 out[k] = wd.currentData()
@@ -2548,6 +2657,9 @@ def _param_form(p0, on_change):
             if hasattr(wd, sig):
                 getattr(wd, sig).connect(lambda *_a: on_change())
                 break
+    from PySide6.QtWidgets import QAbstractSpinBox
+    for wd in tabs.findChildren(QAbstractSpinBox) + tabs.findChildren(QComboBox):
+        _no_wheel(wd)
     return tabs, read
 
 

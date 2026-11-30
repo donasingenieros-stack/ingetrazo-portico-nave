@@ -88,6 +88,12 @@ estable (serie 0.x).
 
 ## Historial de versiones
 
+- **1.6** — Modelo de cada hueco: ventana corredera, practicable de 1 o 2
+  hojas, oscilobatiente, abatible de eje superior o fija; puerta basculante
+  no desbordante (abierta, la hoja queda entera dentro, horizontal bajo el
+  dintel) o desbordante. Los valores solo cambian con las flechas o el
+  teclado (no con la rueda del ratón) y se aplican al pulsar Intro o salir
+  del campo.
 - **1.5** — Fachadas en peto por encima del alero; cubierta hasta la cara
   interior de la placa del piñón; vista previa en tiempo real y panel lateral
   de nave; puerta basculante de chapa tipo Pegaso con apertura regulable y
