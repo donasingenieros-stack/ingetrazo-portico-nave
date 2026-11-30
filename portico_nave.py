@@ -80,7 +80,7 @@ from core.history import SnapshotImport
 
 log = logging.getLogger("ingetrazo.plugins.portico_nave")
 
-__version__ = "1.8.1"
+__version__ = "1.9"
 
 # Clave fija de la extensión (= id del catálogo = ExtensionApp.key). No se
 # deriva de __file__: instalada desde el catálogo, la extensión es la carpeta
@@ -107,6 +107,19 @@ _S = {
     "m_new": ("Nueva nave…", "New shed…"),
     "m_edit": ("Editar nave…", "Edit shed…"),
     "m_meas": ("Medición de acero…", "Steel take-off…"),
+    "m_check": ("Verificar piezas con el cursor", "Check parts under the cursor"),
+    "v_hint": ("Verificar piezas: pase el cursor sobre una pieza de la nave (Esc para terminar).",
+               "Check parts: hover over a part of the shed (Esc to finish)."),
+    "v_ifc": ("Clase IFC", "IFC class"),
+    "v_perfil": ("Perfil", "Section"),
+    "v_L": ("Longitud", "Length"),
+    "v_kgm": ("Peso por metro", "Weight per metre"),
+    "v_peso": ("Peso", "Weight"),
+    "v_medidas": ("Medidas (caja)", "Size (bounding box)"),
+    "v_vol": ("Peso por volumen", "Weight from volume"),
+    "v_nave": ("Nave", "Shed"),
+    "p_chapa": ("Chapa soldada (alma y ala del {prof})", "Welded plate (web and flange of {prof})"),
+    "p_redondo": ("Redondo Ø{d:.0f}", "Round bar Ø{d:.0f}"),
     "m_panel": ("Panel de nave (tiempo real)", "Shed panel (real time)"),
     "f_live": ("Vista previa en tiempo real en el dibujo", "Real-time preview in the drawing"),
     "f_panel_live": ("los cambios se aplican en tiempo real; cada pausa es un paso de deshacer.",
@@ -1411,7 +1424,7 @@ def _mesh():
     return Mesh()
 
 
-def _group(mesh, name, xform=None, component=True, layer=None, ifc=None):
+def _group(mesh, name, xform=None, component=True, layer=None, ifc=None, info=None):
     from core.group import Group
     g = Group(mesh, name=name)
     g.xform = QMatrix4x4(xform) if xform is not None else QMatrix4x4()
@@ -1419,7 +1432,31 @@ def _group(mesh, name, xform=None, component=True, layer=None, ifc=None):
     g.layer = layer
     if ifc:
         g.ifc = {"class": ifc, "name": name}
+    if info:                          # características para «Verificar piezas»
+        g.ext = {KEY: {"pieza": info}}
     return g
+
+
+def _pinfo(perfil=None, L=None, kgm=None, nota=None) -> dict:
+    """Características de una pieza: perfil (con sus medidas si es de catálogo),
+    longitud, peso por metro y peso."""
+    d = {}
+    if perfil:
+        d["perfil"] = perfil
+        if perfil in PROFILES:
+            h, b, tw, tf, kg = PROFILES[perfil]
+            d["dims"] = (f"h {_num(h * 1000)} · b {_num(b * 1000)} · tw {_num(tw * 1000, 1)} · "
+                         f"tf {_num(tf * 1000, 1)} mm")
+            kgm = kgm if kgm is not None else kg
+    if L is not None:
+        d["L"] = float(L)
+    if kgm is not None:
+        d["kgm"] = float(kgm)
+        if L is not None:
+            d["peso"] = float(kgm) * float(L)
+    if nota:
+        d["nota"] = nota
+    return d
 
 
 def _container(name, children, layer=None):
@@ -1573,26 +1610,34 @@ class _Builder:
         sl, sr = g.side("l", kind), g.side("r", kind)
         parts = [
             _group(self.column_mesh(sl.Hp), tr("n_col_l"), _T(g.hp / 2),
-                   layer=self.ly_est, ifc="IfcColumn"),
+                   layer=self.ly_est, ifc="IfcColumn", info=_pinfo(p["pilar"], sl.Hp)),
             _group(self.column_mesh(sr.Hp), tr("n_col_r"), _T(L - g.hp / 2),
-                   layer=self.ly_est, ifc="IfcColumn"),
-            _group(self.rafter_mesh(sl), tr("n_raf_l"), None, layer=self.ly_est, ifc="IfcBeam"),
+                   layer=self.ly_est, ifc="IfcColumn", info=_pinfo(p["pilar"], sr.Hp)),
+            _group(self.rafter_mesh(sl), tr("n_raf_l"), None, layer=self.ly_est, ifc="IfcBeam",
+                   info=_pinfo(sl.rafter, sl.Lrafter)),
             _group(self.rafter_mesh(sr), tr("n_raf_r"), self.R0, layer=self.ly_est,
-                   ifc="IfcBeam"),
+                   ifc="IfcBeam", info=_pinfo(sr.rafter, sr.Lrafter)),
         ]
         if p["cart_alero_l"] > 0 and p["cart_alero_h"] > 0:
+            nota = f"{p['cart_alero_l']:.2f} × {p['cart_alero_h']:.2f} m"
             parts += [_group(self.eaves_haunch_mesh(sl), tr("n_ca_l"), None, layer=self.ly_est,
-                             ifc="IfcMember"),
+                             ifc="IfcMember", info=_pinfo(tr("p_chapa", prof=sl.rafter), nota=nota)),
                       _group(self.eaves_haunch_mesh(sr), tr("n_ca_r"), self.R0,
-                             layer=self.ly_est, ifc="IfcMember")]
+                             layer=self.ly_est, ifc="IfcMember",
+                             info=_pinfo(tr("p_chapa", prof=sr.rafter), nota=nota))]
         if p["cart_cumb_l"] > 0 and p["cart_cumb_h"] > 0:
+            ck = g.side("l", kind)
             parts.append(_group(self.ridge_haunch_mesh(kind), tr("n_ck"), None,
-                                layer=self.ly_est, ifc="IfcMember"))
+                                layer=self.ly_est, ifc="IfcMember",
+                                info=_pinfo(tr("p_chapa", prof=ck.rafter),
+                                            nota=f"2 × {p['cart_cumb_l']:.2f} × {p['cart_cumb_h']:.2f} m")))
         if p["grua"]:
             ly = layer_name("pg")
-            parts += [_group(self.bracket_mesh(), tr("n_me_l"), None, layer=ly, ifc="IfcMember"),
+            Lm = p["mensula_vuelo"] + PROFILES[p["viga_carril"]][1] / 2
+            parts += [_group(self.bracket_mesh(), tr("n_me_l"), None, layer=ly, ifc="IfcMember",
+                             info=_pinfo(p["mensula"], Lm)),
                       _group(self.bracket_mesh(), tr("n_me_r"), self.R0, layer=ly,
-                             ifc="IfcMember")]
+                             ifc="IfcMember", info=_pinfo(p["mensula"], Lm))]
         return parts
 
     # --- Pórticos --------------------------------------------------------
@@ -1631,6 +1676,12 @@ class _Builder:
         Lco = g.Ln + 2 * v
         if Lco <= 0:
             return []
+        if p["correa_tipo"] == "IPE":
+            info = _pinfo(p["correa_ipe"], Lco)
+        else:
+            desc = (f"{p['correa_tipo']} {_num(p['correa_h'] * 1000)}×{_num(p['correa_b'] * 1000)}×"
+                    f"{_num(p['correa_e'] * 1000, 1)}")
+            info = _pinfo(desc, Lco, _kg)
         m_co = _mesh()
         prism(m_co, [(u, -v, w) for u, w in poly], (0, Lco, 0), _paint(self.scene, "cor"))
         ly = layer_name("cor")
@@ -1641,7 +1692,7 @@ class _Builder:
                 M = _T(a * g.ca, 0, H + a * g.sa)
                 M.rotate(-math.degrees(g.a), 0, 1, 0)
                 inst.append(_group(m_co, tr(name, k=k), M if R is None else R * M,
-                                   layer=ly, ifc="IfcMember"))
+                                   layer=ly, ifc="IfcMember", info=info))
         return [_container(tr("n_cor"), inst, ly)]
 
     def gutters(self) -> list:
@@ -1676,8 +1727,10 @@ class _Builder:
               _paint(self.scene, "pg"))
         ly = layer_name("pg")
         return [_container(tr("n_pg"), [
-            _group(m_vc, tr("n_vc_l"), None, layer=ly, ifc="IfcBeam"),
-            _group(m_vc, tr("n_vc_r"), self.R, layer=ly, ifc="IfcBeam")], ly)]
+            _group(m_vc, tr("n_vc_l"), None, layer=ly, ifc="IfcBeam",
+                   info=_pinfo(p["viga_carril"], g.Ln)),
+            _group(m_vc, tr("n_vc_r"), self.R, layer=ly, ifc="IfcBeam",
+                   info=_pinfo(p["viga_carril"], g.Ln))], ly)]
 
     # --- Cruces de San Andrés -------------------------------------------
 
@@ -1700,6 +1753,7 @@ class _Builder:
             rod(m, (xb, 0.0, zb), (xa, s, za), d, attrs)
 
         inst = []
+        rinfo = _pinfo(tr("p_redondo", d=d * 1000), kgm=rod_kgm(d))
         for sd in ("l", "r"):
             side = g.side(sd)
             if p["arr_cub"]:
@@ -1710,7 +1764,7 @@ class _Builder:
                     cross(m, (gx(sd, x0), side.z_top(x0) - dz), (gx(sd, x1), side.z_top(x1) - dz))
                 for j in bays:
                     inst.append(_group(m, tr("n_acub_" + sd, j=j + 1), _T(0, j * s, 0),
-                                       layer=ly, ifc="IfcMember"))
+                                       layer=ly, ifc="IfcMember", info=rinfo))
             if p["arr_fach"]:
                 m = _mesh()
                 x = gx(sd, g.wall_brace_x(sd))
@@ -1721,7 +1775,7 @@ class _Builder:
                     cross(m, (x, z0), (x, z1))
                 for j in bays:
                     inst.append(_group(m, tr("n_afach_" + sd, j=j + 1), _T(0, j * s, 0),
-                                       layer=ly, ifc="IfcMember"))
+                                       layer=ly, ifc="IfcMember", info=rinfo))
         return [_container(tr("n_arr"), inst, ly)]
 
     # --- Fachadas ----------------------------------------------------------
@@ -1786,12 +1840,12 @@ class _Builder:
                 H = p["fach_h_" + fk]
                 posts = g.pinon_layout()[0]
                 kids += [_group(post("u0", H), tr("n_post_c", prof=p["fach_esquina"], k=1),
-                                at(0.0), layer=ly_f, ifc="IfcColumn"),
+                                at(0.0), layer=ly_f, ifc="IfcColumn", info=_pinfo(p["fach_esquina"], H)),
                          _group(post("u1", H), tr("n_post_c", prof=p["fach_esquina"], k=2),
-                                at(g.L), layer=ly_f, ifc="IfcColumn")]
+                                at(g.L), layer=ly_f, ifc="IfcColumn", info=_pinfo(p["fach_esquina"], H))]
                 for k, s_ in enumerate(posts[1:-1], 1):
                     kids.append(_group(post("h", H), f"{p['fach_intermedio']} {k}", at(s_),
-                                       layer=ly_f, ifc="IfcColumn"))
+                                       layer=ly_f, ifc="IfcColumn", info=_pinfo(p["fach_intermedio"], H)))
             if p["paneles"]:
                 kids += panel_groups(fk, at)
                 kids += self.opening_groups(fk, at)
@@ -3160,6 +3214,213 @@ class MeasureDialog:
 # Registro en IngeTrazo
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Verificar piezas: características de la pieza bajo el cursor
+# ---------------------------------------------------------------------------
+
+_PICK = {"key": None, "items": None, "tris": None, "owner": None}
+_MESH_CACHE: dict = {}                # id(malla) → (triángulos locales, volumen)
+
+
+def _np_matrix(m):
+    import numpy as np
+    return np.array(m.data(), dtype=float).reshape(4, 4).T     # QMatrix4x4 es por columnas
+
+
+def _mesh_tris(mesh):
+    """Triángulos (k, 3, 3) en coordenadas de la malla y volumen encerrado."""
+    import numpy as np
+    k = id(mesh)
+    hit = _MESH_CACHE.get(k)
+    if hit is not None and hit[2] is mesh:
+        return hit[0], hit[1]
+    tris, vol = [], 0.0
+    for f in getattr(mesh, "faces", []) or []:
+        pts = [(v.position.x(), v.position.y(), v.position.z()) for v in f.loop]
+        if len(pts) < 3:
+            continue
+        a = np.array(pts)
+        for i in range(1, len(pts) - 1):
+            tris.append((pts[0], pts[i], pts[i + 1]))
+        area = 0.5 * np.cross(a, np.roll(a, -1, axis=0)).sum(axis=0)   # vector área (Newell)
+        vol += float(a[0] @ area) / 3.0
+    t = np.array(tris, dtype=float).reshape(-1, 3, 3)
+    _MESH_CACHE[k] = (t, abs(vol), mesh)
+    return t, abs(vol)
+
+
+def _pieces(scene):
+    """Piezas de todas las naves: [(grupo, nave, triángulos en el mundo, volumen)]."""
+    import numpy as np
+    naves = [gr for gr in scene.groups if nave_data(gr) is not None]
+    key = (id(scene), tuple(id(n) for n in naves), getattr(scene, "version", None))
+    if _PICK["key"] == key:
+        return _PICK
+    items, allt, owner = [], [], []
+
+    def walk(gr, M, nave):
+        xf = getattr(gr, "xform", None)
+        M2 = M @ _np_matrix(xf) if xf is not None else M
+        mesh = getattr(gr, "mesh", None)
+        if mesh is not None and getattr(mesh, "faces", None):
+            t, vol = _mesh_tris(mesh)
+            if len(t):
+                h = np.concatenate([t.reshape(-1, 3), np.ones((t.shape[0] * 3, 1))], axis=1)
+                w = (h @ M2.T)[:, :3].reshape(-1, 3, 3)
+                items.append((gr, nave, vol))
+                allt.append(w)
+                owner.append(np.full(len(w), len(items) - 1))
+        for ch in getattr(gr, "children", None) or []:
+            walk(ch, M2, nave)
+    for n in naves:
+        walk(n, np.eye(4), n)
+    _PICK.update(key=key, items=items,
+                 tris=np.concatenate(allt) if allt else np.zeros((0, 3, 3)),
+                 owner=np.concatenate(owner) if owner else np.zeros(0, dtype=int))
+    return _PICK
+
+
+def piece_at(viewport, x, y):
+    """(grupo, nave, volumen) de la pieza visible en el píxel (x, y), o None."""
+    import numpy as np
+    pk = _pieces(viewport.scene)
+    T = pk["tris"]
+    if not len(T):
+        return None
+    px, py, fr = viewport.world_to_pixels(T.reshape(-1, 3))
+    px = np.asarray(px, dtype=float).reshape(-1, 3)
+    py = np.asarray(py, dtype=float).reshape(-1, 3)
+    fr = np.asarray(fr, dtype=bool).reshape(-1, 3).all(axis=1)
+    sel = fr & (px.min(1) <= x) & (px.max(1) >= x) & (py.min(1) <= y) & (py.max(1) >= y)
+    if not sel.any():
+        return None
+    ax, bx, cx = px[sel].T
+    ay, by, cy = py[sel].T
+    den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+    ok = np.abs(den) > 1e-12
+    den = np.where(ok, den, 1.0)
+    l1 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / den
+    l2 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / den
+    l3 = 1.0 - l1 - l2
+    dentro = ok & (l1 >= -1e-6) & (l2 >= -1e-6) & (l3 >= -1e-6)
+    if not dentro.any():
+        return None
+    V = _np_matrix(viewport.camera.view_matrix())
+    tw = T[sel]
+    zv = tw @ V[2, :3] + V[2, 3]
+    z = np.where(dentro, l1 * zv[:, 0] + l2 * zv[:, 1] + l3 * zv[:, 2], -np.inf)
+    i = int(np.argmax(z))
+    gi = int(pk["owner"][np.flatnonzero(sel)[i]])
+    return pk["items"][gi]
+
+
+def piece_html(gr, nave, vol) -> str:
+    """Características de una pieza, en HTML (para la etiqueta del cursor)."""
+    info = ((getattr(gr, "ext", None) or {}).get(KEY) or {}).get("pieza") or {}
+    ifc = (getattr(gr, "ifc", None) or {}).get("class", "")
+    rows = [f"<b>{gr.name}</b> <span style='color:#7f8c8d'>· {tr('v_nave')} {nave.name}</span>"]
+    if ifc:
+        rows.append(f"{tr('v_ifc')}: {ifc}")
+    if info.get("perfil"):
+        rows.append(f"{tr('v_perfil')}: <b>{info['perfil']}</b>")
+    if info.get("dims"):
+        rows.append(f"&nbsp;&nbsp;{info['dims']}")
+    if info.get("nota"):
+        rows.append(info["nota"])
+    if "L" in info:
+        rows.append(f"{tr('v_L')}: {_num(info['L'], 3)} m")
+    if "kgm" in info:
+        rows.append(f"{tr('v_kgm')}: {_num(info['kgm'], 2)} kg/m")
+    if "peso" in info:
+        rows.append(f"{tr('v_peso')}: <b>{_num(info['peso'], 1)} kg</b>")
+    else:
+        dens = 2500.0 if ifc == "IfcWall" else STEEL       # paneles de hormigón / acero
+        rows.append(f"{tr('v_vol')}: <b>{_num(vol * dens, 1)} kg</b>")
+    try:
+        import numpy as np
+        t, _v = _mesh_tris(gr.mesh)
+        ext = t.reshape(-1, 3).max(0) - t.reshape(-1, 3).min(0)
+        rows.append(f"{tr('v_medidas')}: " + " × ".join(_num(e, 3) for e in ext) + " m")
+    except Exception:  # noqa: BLE001
+        pass
+    return "<br>".join(rows)
+
+
+def _check_tool_class():
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtWidgets import QToolTip
+    from tools.base import Tool
+
+    class CheckTool(Tool):
+        name = "Verificar piezas"
+        shortcut = None
+        description = "Características de la pieza bajo el cursor."
+        uses_snap = False
+        box_select = False
+
+        def __init__(self) -> None:
+            super().__init__()
+            self._last = None
+
+        def on_activate(self, viewport) -> None:
+            _PICK["key"] = None
+            viewport.flash_status(f"{title()}: {tr('v_hint')}", 8000)
+
+        def on_deactivate(self, viewport) -> None:
+            QToolTip.hideText()
+            viewport.update()
+
+        def on_hover(self, ctx) -> None:
+            vp = ctx.viewport
+            x, y = float(ctx.screen.x()), float(ctx.screen.y())
+            if self._last is not None and abs(x - self._last[0]) + abs(y - self._last[1]) < 2:
+                return
+            self._last = (x, y)
+            try:
+                hit = piece_at(vp, x, y)
+            except Exception:  # noqa: BLE001
+                log.debug("verificar piezas", exc_info=True)
+                hit = None
+            if hit is None:
+                QToolTip.hideText()
+                return
+            pos = vp.mapToGlobal(QPoint(int(x) + 16, int(y) + 16))
+            QToolTip.showText(pos, piece_html(*hit), vp)
+
+        def on_click(self, ctx) -> None:
+            self._last = None
+            self.on_hover(ctx)
+
+        def on_key(self, viewport, key, modifiers) -> bool:
+            if key == Qt.Key_Escape:
+                fn = getattr(viewport.window(), "_activate_tool", None)
+                if callable(fn):
+                    try:
+                        fn("select")
+                        return True
+                    except Exception:  # noqa: BLE001
+                        pass
+            return False
+
+    return CheckTool
+
+
+_CHECK = {"tool": None}
+
+
+def verificar(viewport) -> None:
+    """Activa la herramienta «Verificar piezas»."""
+    if _CHECK["tool"] is None:
+        _CHECK["tool"] = _check_tool_class()()
+    viewport.set_active_tool(_CHECK["tool"])
+    win = viewport.window()
+    for action in getattr(win, "_tool_actions", {}).values():
+        action.setChecked(False)
+    label = getattr(win, "_tool_label", None)
+    if label is not None:
+        label.setText(tr("v_hint"))
+
+
 def _fill_menu(sub, viewport_of, create=True, existing=True, later=False) -> None:
     from PySide6.QtCore import QTimer
 
@@ -3174,6 +3435,7 @@ def _fill_menu(sub, viewport_of, create=True, existing=True, later=False) -> Non
         sub.addAction(tr("m_edit"), run(editar))
         sub.addAction(tr("m_panel"), run(NavePanel.toggle))
         sub.addAction(tr("m_meas"), run(medicion))
+        sub.addAction(tr("m_check"), run(verificar))
 
 
 def outliner_kind(group):
