@@ -80,9 +80,15 @@ from core.history import SnapshotImport
 
 log = logging.getLogger("ingetrazo.plugins.portico_nave")
 
-__version__ = "1.7"
+__version__ = "1.8"
 
-KEY = Path(__file__).stem            # = ExtensionApp.key
+# Clave fija de la extensión (= id del catálogo = ExtensionApp.key). No se
+# deriva de __file__: instalada desde el catálogo, la extensión es la carpeta
+# portico_nave/ con su código en __init__.py, y el «stem» sería "__init__".
+KEY = "portico_nave"
+# Clave con la que las versiones instaladas desde el catálogo (hasta la 1.7)
+# guardaron sus naves.
+_LEGACY_KEYS = ("__init__",)
 STEEL = 7850.0                       # kg/m³
 
 # ---------------------------------------------------------------------------
@@ -470,6 +476,9 @@ def lang() -> str:
         try:
             from PySide6.QtCore import QLocale, QSettings
             saved = QSettings("IngeTrazo", KEY).value("lang")
+            for old in _LEGACY_KEYS:          # preferencia guardada con la clave antigua
+                if saved not in dict(LANGS):
+                    saved = QSettings("IngeTrazo", old).value("lang")
             if saved in dict(LANGS):
                 _LANG = saved
             elif QLocale().name().lower().startswith("en"):
@@ -2185,9 +2194,30 @@ def summary(params) -> str:
 # Operaciones sobre el documento
 # ---------------------------------------------------------------------------
 
+def _is_nave_params(data) -> bool:
+    params = data.get("params") if isinstance(data, dict) else None
+    return isinstance(params, dict) and "luz" in params and "n_porticos" in params
+
+
 def nave_data(group):
     ext = getattr(group, "ext", None) or {}
-    return ext.get(KEY)
+    data = ext.get(KEY)
+    if data is not None:
+        return data
+    for old in _LEGACY_KEYS:          # naves guardadas por la versión instalada desde el catálogo
+        data = ext.get(old)
+        if _is_nave_params(data):
+            return data
+    return None
+
+
+def _nave_ext(group, p) -> dict:
+    """``ext`` de la nave regenerada: conserva los datos de otras extensiones y
+    retira la clave antigua."""
+    ext = {k: v for k, v in (getattr(group, "ext", None) or {}).items()
+           if not (k in _LEGACY_KEYS and _is_nave_params(v))}
+    ext[KEY] = {"params": json.loads(json.dumps(p))}
+    return ext
 
 
 def _next_name(scene) -> str:
@@ -2229,7 +2259,7 @@ def rebuild_nave(scene, group, params):
     c.xform = QMatrix4x4(group.xform)
     if group.uid:
         c.uid = group.uid
-    c.ext = {KEY: {"params": json.loads(json.dumps(p))}}
+    c.ext = _nave_ext(group, p)
     scene.groups.insert(idx, c)
     return c
 
@@ -2261,6 +2291,12 @@ def _selected_naves(scene):
 def _last_params(scene) -> dict:
     data = getattr(scene, "plugin_data", None) or {}
     last = (data.get(KEY) or {}).get("last")
+    if last is None:                  # documentos guardados con la clave antigua
+        for old in _LEGACY_KEYS:
+            last = (data.get(old) or {}).get("last")
+            if isinstance(last, dict) and "luz" in last:
+                break
+            last = None
     return normalize(last, legacy=False)
 
 

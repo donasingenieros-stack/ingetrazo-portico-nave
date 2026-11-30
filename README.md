@@ -88,6 +88,10 @@ estable (serie 0.x).
 
 ## Historial de versiones
 
+- **1.8** — Clave interna fija «portico_nave» (antes salía del nombre del
+  archivo y, instalada desde el catálogo, era «__init__»). Las naves, los
+  últimos parámetros y el idioma guardados con la clave antigua se siguen
+  leyendo, y la nave pasa a la clave nueva al editarla.
 - **1.7** — Opciones propias de cada hueco: apertura y puerta de paso de
   hombre en cada basculante, barrotes en cada ventana. Chapa tipo Pegaso con
   nervios verticales y puerta de paso centrada en la hoja. La rueda del ratón
