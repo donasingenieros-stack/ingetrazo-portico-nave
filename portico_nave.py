@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Acero: nave de pórticos — extensión para IngeTrazo.
-# (c) 2026 Donas Ingenieros (José María Martín García-Donas). Escrita con ayuda de IA (Claude).
+# (c) 2026 Donas Ingenieros. Escrita con ayuda de IA (Claude).
 """Acero: nave de pórticos — nave industrial paramétrica de pórticos a dos aguas.
 
 Extensiones ▸ Acero: nave de pórticos ▸ Nueva nave… genera, con un cuadro de
@@ -80,7 +80,7 @@ from core.history import SnapshotImport
 
 log = logging.getLogger("ingetrazo.plugins.portico_nave")
 
-__version__ = "1.8"
+__version__ = "1.8.1"
 
 # Clave fija de la extensión (= id del catálogo = ExtensionApp.key). No se
 # deriva de __file__: instalada desde el catálogo, la extensión es la carpeta
