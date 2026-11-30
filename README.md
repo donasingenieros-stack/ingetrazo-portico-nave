@@ -88,6 +88,10 @@ estable (serie 0.x).
 
 ## Historial de versiones
 
+- **1.7** — Opciones propias de cada hueco: apertura y puerta de paso de
+  hombre en cada basculante, barrotes en cada ventana. Chapa tipo Pegaso con
+  nervios verticales y puerta de paso centrada en la hoja. La rueda del ratón
+  tampoco modifica los valores dentro del campo de texto.
 - **1.6** — Modelo de cada hueco: ventana corredera, practicable de 1 o 2
   hojas, oscilobatiente, abatible de eje superior o fija; puerta basculante
   no desbordante (abierta, la hoja queda entera dentro, horizontal bajo el

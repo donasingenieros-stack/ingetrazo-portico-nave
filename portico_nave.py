@@ -80,7 +80,7 @@ from core.history import SnapshotImport
 
 log = logging.getLogger("ingetrazo.plugins.portico_nave")
 
-__version__ = "1.6"
+__version__ = "1.7"
 
 KEY = Path(__file__).stem            # = ExtensionApp.key
 STEEL = 7850.0                       # kg/m³
@@ -217,8 +217,15 @@ _S = {
     # Huecos y cubierta
     "tab_huecos": ("Huecos", "Openings"),
     "tab_cub": ("Cubierta", "Roof"),
-    "hh": (("Fachada", "Tipo", "Modelo", "Distancia", "Ancho", "Alto", "Alféizar"),
-           ("Wall", "Type", "Model", "Distance", "Width", "Height", "Sill")),
+    "hh": (("Fachada", "Tipo", "Modelo", "Distancia", "Ancho", "Alto", "Alféizar", "Apertura",
+            "Paso / barrotes"),
+           ("Wall", "Type", "Model", "Distance", "Width", "Height", "Sill", "Opening",
+            "Wicket / bars")),
+    "hh_opt_tip": ("Basculante: puerta de paso de hombre centrada (0,90 × 2,10 m). Ventana: reja "
+                   "de barrotes por el exterior.",
+                   "Up-and-over door: centred wicket door (0.90 × 2.10 m). Window: external "
+                   "security bars."),
+    "r_reja": ("Reja de barrotes para ventana {w} × {h}", "Window security bars {w} × {h}"),
     "hm_no_desbordante": ("No desbordante (abre hacia dentro)", "Non-projecting (opens inwards)"),
     "hm_desbordante": ("Desbordante (2/3 fuera, 1/3 dentro)", "Projecting (2/3 out, 1/3 in)"),
     "hm_exterior": ("Colgada por el exterior", "Hung outside"),
@@ -693,7 +700,7 @@ def normalize(params, legacy: bool = True) -> dict:
         p["correa_tipo"] = "C"
     if p["arr_vanos"] not in BRACED_BAYS:
         p["arr_vanos"] = DEFAULTS["arr_vanos"]
-    p["huecos"] = _norm_huecos(p["huecos"])
+    p["huecos"] = _norm_huecos(p["huecos"], p)
     if p["fach_esquina"] not in PROFILES or p["fach_esquina"].split()[0] not in U_SERIES:
         p["fach_esquina"] = DEFAULTS["fach_esquina"]
     if (p["fach_intermedio"] not in PROFILES
@@ -702,8 +709,12 @@ def normalize(params, legacy: bool = True) -> dict:
     return p
 
 
-def _norm_huecos(value) -> list:
-    """Lista de huecos saneada; descarta las entradas incompletas."""
+def _norm_huecos(value, p=None) -> list:
+    """Lista de huecos saneada; descarta las entradas incompletas. Cada hueco
+    lleva sus propias opciones: apertura (%) y puerta de paso en las
+    basculantes, barrotes en las ventanas (las naves anteriores toman los
+    valores generales basc_apertura y basc_paso)."""
+    p = p or DEFAULTS
     out = []
     if not isinstance(value, (list, tuple)):
         return out
@@ -720,7 +731,14 @@ def _norm_huecos(value) -> list:
             vals["alfeizar"] = 0.0
         modelos = HUECO_MODELOS[h["tipo"]]
         modelo = h.get("modelo") if h.get("modelo") in modelos else modelos[0]
-        out.append({"fachada": h["fachada"], "tipo": h["tipo"], "modelo": modelo, **vals})
+        try:
+            ap = float(h.get("apertura", p.get("basc_apertura", 100)))
+        except (TypeError, ValueError):
+            ap = 100.0
+        out.append({"fachada": h["fachada"], "tipo": h["tipo"], "modelo": modelo, **vals,
+                    "apertura": max(0.0, min(100.0, ap)),
+                    "paso": bool(h.get("paso", p.get("basc_paso", True))),
+                    "barrotes": bool(h.get("barrotes", False))})
     return out
 
 
@@ -1824,6 +1842,17 @@ class _Builder:
                     sash(a0, a1, b0, b1, tc, ((a0 + a1) / 2, b0 + 0.08))
                 else:                                       # practicable_1, oscilobatiente
                     sash(a0, a1, b0, b1, tc, (a1 - 0.04, zm))
+                if o.get("barrotes"):
+                    # reja de barrotes verticales por el exterior, con pletinas
+                    tb0, tb1 = t1 + 0.04, t1 + 0.056
+                    nb = max(1, int(round((w - 0.04) / 0.12)))
+                    for i in range(1, nb):
+                        ub = w * i / nb
+                        blk(ub - 0.008, ub + 0.008, tb0, tb1, z0 - 0.04, z1 + 0.04)
+                    for zb_ in (z0 + 0.06, z1 - 0.06):
+                        blk(0.0, w, tb0 - 0.006, tb1 + 0.006, zb_ - 0.02, zb_ + 0.02)
+                    for ub in (0.0, w - 0.016):
+                        blk(ub, ub + 0.016, t1, tb1, z0 - 0.04, z1 + 0.04)
                 # vierteaguas exterior
                 blk(-0.03, w + 0.03, t1, t1 + 0.04, z0 - 0.02, z0)
             else:
@@ -1845,8 +1874,8 @@ class _Builder:
             return m
         key = ("hueco", o["tipo"], round(w, 5), round(z0, 5), round(z1, 5), round(t0, 5),
                round(t1, 5), o["u0"] - w - 0.2 >= 0 if o["tipo"] == "corredera" else None,
-               (self.p["basc_apertura"], self.p["basc_paso"]) if o["tipo"] == "basculante"
-               else None, o.get("modelo"))
+               (o.get("apertura"), o.get("paso")) if o["tipo"] == "basculante"
+               else None, o.get("modelo"), o.get("barrotes") if o["tipo"] == "ventana" else None)
         return self.cached(key, make)
 
     def _pegaso_leaf(self, m, o, f, tc, attrs) -> None:
@@ -1857,7 +1886,7 @@ class _Builder:
         w, z0, z1 = o["ancho"], o["z0"], o["z1"]
         h = z1 - f - z0 - 0.01
         basc = o["tipo"] == "basculante"
-        pct = max(0.0, min(100.0, self.p["basc_apertura"])) / 100 if basc else 0.0
+        pct = o.get("apertura", 100.0) / 100 if basc else 0.0
         th = math.radians(90.0 * pct)
         sn, cs = math.sin(th), math.cos(th)
         if basc and o.get("modelo") == "desbordante":
@@ -1884,17 +1913,18 @@ class _Builder:
             prism(m, cap, (u1 - u0, 0, 0), attrs)
         a0, a1 = f + 0.003, w - f - 0.003
         leaf(a0, a1, 0.0, h, -0.02, 0.02)
-        sv = PEGASO_PASO / 2
-        while sv < h - 0.02:
-            leaf(a0 + 0.01, a1 - 0.01, sv - 0.015, sv + 0.015, 0.02, 0.03)
-            sv += PEGASO_PASO
-        # tirador
-        hx = a1 - 0.12 if not basc else (a0 + a1) / 2
+        # chapa tipo Pegaso: nervios verticales
+        uv = a0 + PEGASO_PASO / 2
+        while uv < a1 - 0.02:
+            leaf(uv - 0.015, uv + 0.015, 0.01, h - 0.01, 0.02, 0.03)
+            uv += PEGASO_PASO
+        # tirador (en la basculante, junto a la puerta de paso)
+        hx = a1 - 0.12 if not basc else (a0 + a1) / 2 + PASO_ANCHO / 2 + 0.25
         hs = 1.0 if not basc else 0.15
         leaf(hx - 0.06, hx + 0.06, hs, hs + 0.03, 0.03, 0.07)
-        if basc and self.p["basc_paso"] and a1 - a0 >= PASO_ANCHO + 0.6:
-            p1 = a1 - 0.30
-            p0 = p1 - PASO_ANCHO
+        if basc and o.get("paso", True) and a1 - a0 >= PASO_ANCHO + 0.6:
+            p0 = (a0 + a1) / 2 - PASO_ANCHO / 2            # centrada en la hoja
+            p1 = p0 + PASO_ANCHO
             ph = min(PASO_ALTO, h - 0.30)
             e0, e1 = 0.03, 0.045                       # cerco de la puerta de paso
             leaf(p0, p0 + 0.04, 0.0, ph, e0, e1)
@@ -2111,12 +2141,19 @@ def closure_rows(params) -> list[tuple]:
             if len(HUECO_MODELOS[t]) > 1:
                 name += f" — {tr('hm_' + mo).lower()}"
             rows.append((name, n, n * w * h, None))
-        if p["basc_paso"]:
-            npaso = sum(n for (t, _m, w, _h), n in grp.items()
-                        if t == "basculante" and w - 2 * MARCO_PUERTA - 0.006 >= PASO_ANCHO + 0.6)
-            if npaso:
-                rows.append((tr("r_paso", w=_num(PASO_ANCHO, 2), h=_num(PASO_ALTO, 2)), npaso,
-                             npaso * PASO_ANCHO * PASO_ALTO, None))
+        ops = [o for o in g.openings() if g.openings_on(o["fachada"])]
+        npaso = sum(1 for o in ops if o["tipo"] == "basculante" and o["paso"]
+                    and o["ancho"] - 2 * MARCO_PUERTA - 0.006 >= PASO_ANCHO + 0.6)
+        rej: dict = {}
+        for o in ops:
+            if o["tipo"] == "ventana" and o["barrotes"]:
+                k2 = (round(o["ancho"], 3), round(o["alto"], 3))
+                rej[k2] = rej.get(k2, 0) + 1
+        for (w, h), n in sorted(rej.items()):
+            rows.append((tr("r_reja", w=_num(w, 2), h=_num(h, 2)), n, n * w * h, None))
+        if npaso:
+            rows.append((tr("r_paso", w=_num(PASO_ANCHO, 2), h=_num(PASO_ALTO, 2)), npaso,
+                         npaso * PASO_ANCHO * PASO_ALTO, None))
     rs = g.roof_summary()
     if rs:
         g.roof_check()
@@ -2320,6 +2357,9 @@ def _no_wheel(widget) -> None:
     widget.setProperty("_no_wheel", True)
     widget.setFocusPolicy(Qt.StrongFocus)
     widget.installEventFilter(_WHEEL_FILTER)
+    line = getattr(widget, "lineEdit", None)        # campo de texto interior
+    if callable(line) and line() is not None:
+        line().installEventFilter(_WHEEL_FILTER)
     if isinstance(widget, QAbstractSpinBox):
         widget.setKeyboardTracking(False)
 
@@ -2533,7 +2573,7 @@ def _param_form(p0, on_change):
     sync_fach()
 
     f = page("tab_huecos")
-    htbl = QTableWidget(0, 7)
+    htbl = QTableWidget(0, 9)
     htbl.setHorizontalHeaderLabels(list(tr("hh")))
     htbl.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
     htbl.setMinimumHeight(220)
@@ -2575,16 +2615,32 @@ def _param_form(p0, on_change):
             cm.blockSignals(False)
         fill_models(h["tipo"], cur=h.get("modelo"))
         alf = spin(h["alfeizar"], 0.0, 50.0)
-        alf.setEnabled(h["tipo"] == "ventana")
+        ap = QSpinBox()
+        ap.setRange(0, 100)
+        ap.setSuffix(" %")
+        ap.setValue(int(round(h.get("apertura", 100))))
+        ap.valueChanged.connect(changed)
+        opt = QCheckBox()
+        opt.setToolTip(tr("hh_opt_tip"))
+        t0_ = h["tipo"]
+        opt.setChecked(bool(h.get("paso", True)) if t0_ == "basculante"
+                       else bool(h.get("barrotes", False)))
+        opt.toggled.connect(changed)
 
-        def tipo_changed(_i, ct=ct, alf=alf, fill_models=fill_models):
-            alf.setEnabled(ct.currentData() == "ventana")
+        def sync_row(tipo, alf=alf, ap=ap, opt=opt):
+            alf.setEnabled(tipo == "ventana")
+            ap.setEnabled(tipo == "basculante")
+            opt.setEnabled(tipo in ("basculante", "ventana"))
+        sync_row(t0_)
+
+        def tipo_changed(_i, ct=ct, fill_models=fill_models, sync_row=sync_row):
             fill_models(ct.currentData())
+            sync_row(ct.currentData())
         ct.currentIndexChanged.connect(tipo_changed)
         for cb in (cf, ct, cm):
             cb.currentIndexChanged.connect(changed)
         cells = [cf, ct, cm, spin(h["d"]), spin(h["ancho"], 0.1, 50.0),
-                 spin(h["alto"], 0.1, 50.0), alf]
+                 spin(h["alto"], 0.1, 50.0), alf, ap, opt]
         for c, wd in enumerate(cells):
             _no_wheel(wd)
             htbl.setCellWidget(r, c, wd)
@@ -2615,8 +2671,6 @@ def _param_form(p0, on_change):
             on_change()
     b_add.clicked.connect(new_row)
     b_del.clicked.connect(del_row)
-    integer(f, "basc_apertura", "f_basc_ap", 0, 100).setSuffix(" %")
-    check(f, "basc_paso", "f_basc_paso")
     note(f, "f_huecos_note")
 
     f = page("tab_cub")
@@ -2640,11 +2694,15 @@ def _param_form(p0, on_change):
             elif isinstance(wd, QTableWidget):
                 rows = []
                 for r in range(wd.rowCount()):
-                    c = [wd.cellWidget(r, j) for j in range(7)]
-                    rows.append({"fachada": c[0].currentData(), "tipo": c[1].currentData(),
+                    c = [wd.cellWidget(r, j) for j in range(9)]
+                    tipo = c[1].currentData()
+                    rows.append({"fachada": c[0].currentData(), "tipo": tipo,
                                  "modelo": c[2].currentData(),
                                  "d": c[3].value(), "ancho": c[4].value(),
-                                 "alto": c[5].value(), "alfeizar": c[6].value()})
+                                 "alto": c[5].value(), "alfeizar": c[6].value(),
+                                 "apertura": c[7].value(),
+                                 "paso": c[8].isChecked() if tipo == "basculante" else True,
+                                 "barrotes": c[8].isChecked() if tipo == "ventana" else False})
                 out[k] = rows
             elif wd.property("coded"):
                 out[k] = wd.currentData()
