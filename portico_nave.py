@@ -1926,19 +1926,25 @@ class _Builder:
                 if o["tipo"] in ("basculante", "peatonal"):
                     self._pegaso_leaf(m, o, f, tc, carp)
                 else:
-                    # corredera exterior: hoja colgada por fuera y guía superior
+                    # corredera exterior: hoja colgada por fuera y guía superior;
+                    # la apertura (0 = cerrada, 100 = abierta del todo) corre la
+                    # hoja a lo largo de la guía, hacia el lado donde hay sitio
                     ta, tb = 0.03, 0.07
-                    blk(-0.10, w + 0.10, ta, tb, z0 + 0.01, z1 + 0.10)
+                    pct = max(0.0, min(100.0, o.get("apertura", 0.0))) / 100
                     if o["u0"] - w - 0.2 >= 0:
                         g0, g1 = -w - 0.20, w + 0.10
+                        du = -pct * (w + 0.10)
                     else:
                         g0, g1 = -0.10, 2 * w + 0.20
+                        du = pct * (w + 0.10)
+                    blk(-0.10 + du, w + 0.10 + du, ta, tb, z0 + 0.01, z1 + 0.10)
                     blk(g0, g1, 0.01, 0.11, z1 + 0.10, z1 + 0.22)
             return m
         key = ("hueco", o["tipo"], round(w, 5), round(z0, 5), round(z1, 5), round(t0, 5),
                round(t1, 5), o["u0"] - w - 0.2 >= 0 if o["tipo"] == "corredera" else None,
                (o.get("apertura"), o.get("paso")) if o["tipo"] == "basculante"
-               else None, o.get("modelo"), o.get("barrotes") if o["tipo"] == "ventana" else None)
+               else o.get("apertura") if o["tipo"] == "corredera" else None,
+               o.get("modelo"), o.get("barrotes") if o["tipo"] == "ventana" else None)
         return self.cached(key, make)
 
     def _pegaso_leaf(self, m, o, f, tc, attrs) -> None:
@@ -2719,7 +2725,7 @@ def _param_form(p0, on_change):
 
         def sync_row(tipo, alf=alf, ap=ap, opt=opt):
             alf.setEnabled(tipo == "ventana")
-            ap.setEnabled(tipo == "basculante")
+            ap.setEnabled(tipo in ("basculante", "corredera"))
             opt.setEnabled(tipo in ("basculante", "ventana"))
         sync_row(t0_)
 
