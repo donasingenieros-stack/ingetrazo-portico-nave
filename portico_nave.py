@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Acero: nave de pórticos — extensión para IngeTrazo.
-# (c) 2026 Donas Ingenieros. Escrita con ayuda de IA (Claude).
+# (c) 2026 Donas-Engineers. Escrita con ayuda de IA (Claude).
 """Acero: nave de pórticos — nave industrial paramétrica de pórticos a dos aguas.
 
 Extensiones ▸ Acero: nave de pórticos ▸ Nueva nave… genera, con un cuadro de

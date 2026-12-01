@@ -94,7 +94,8 @@ estable (serie 0.x).
   volumen y medidas). Las piezas guardan sus características al generarse
   (30 de noviembre de 2026). Apertura (%) también en las puertas correderas:
   la hoja corre por la guía superior hacia el lado libre (0 = cerrada,
-  100 = abierta del todo) (1 de diciembre de 2026).
+  100 = abierta del todo) (1 de diciembre de 2026). Autoría a nombre de
+  Donas-Engineers.
 - **1.8.1** — Autoría a nombre de Donas Ingenieros (30 de noviembre de 2026).
 - **1.8** — Clave interna fija «portico_nave» (antes salía del nombre del
   archivo y, instalada desde el catálogo, era «__init__»). Las naves, los
@@ -128,4 +129,4 @@ panel lateral y de la medición, y en el Explorador al seleccionar la nave.
 
 ## Licencia
 
-GPL-3.0-or-later. © 2026 Donas Ingenieros.
+GPL-3.0-or-later. © 2026 Donas-Engineers.
